@@ -20,8 +20,8 @@ class SafeSeedingTest extends TestCase
 
         $this->assertDatabaseCount('users', 0);
         $this->assertDatabaseCount('products', 27);
-        $this->assertDatabaseCount('recipes', 21);
-        $this->assertDatabaseCount('ingredients_stock', 13);
+        $this->assertDatabaseCount('recipes', 16);
+        $this->assertDatabaseCount('ingredients_stock', 10);
     }
 
     public function test_reseeding_preserves_passwords_custom_prices_stock_and_settings(): void

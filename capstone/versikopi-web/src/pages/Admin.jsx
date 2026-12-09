@@ -125,7 +125,15 @@ export default function Admin() {
   const [recipeNote, setRecipeNote] = useState('');
   const [savingRecipe, setSavingRecipe] = useState(false);
 
-  // form stok bahan gudang
+  // form stok bahan gudang & stok makanan per pcs
+  const [restockTargetTab, setRestockTargetTab] = useState('food');
+  const [restockFoodProductId, setRestockFoodProductId] = useState('');
+  const [restockFoodMode, setRestockFoodMode] = useState('add');
+  const [restockFoodQty, setRestockFoodQty] = useState('');
+  const [restockFoodNote, setRestockFoodNote] = useState('');
+  const [foodStockSearch, setFoodStockSearch] = useState('');
+  const [savingFoodRestock, setSavingFoodRestock] = useState(false);
+
   const [restockActionMode, setRestockActionMode] = useState('add');
   const [restockIngName, setRestockIngName] = useState('');
   const [restockIngredientId, setRestockIngredientId] = useState('');
@@ -285,13 +293,21 @@ export default function Admin() {
     .slice(0, 8);
   const topMenuMaxQty = topMenus.length > 0 ? Math.max(1, topMenus[0].qty) : 1;
   const satuanProducts = products.filter((p) => p.item_type !== 'paketan');
-  const recipeProducts = products.filter((p) => p.item_type !== 'perporsi' && p.item_type !== 'paketan');
+  const foodStockProducts = products.filter(
+    (p) => p.item_type === 'perporsi' || (p.item_type !== 'paketan' && isFoodCategory(p.category))
+  );
+  const filteredFoodStockProducts = foodStockProducts.filter((p) => {
+    const q = foodStockSearch.trim().toLowerCase();
+    return !q || (p.name || '').toLowerCase().includes(q) || (p.category || '').toLowerCase().includes(q);
+  });
+  const recipeProducts = products.filter(
+    (p) => p.item_type !== 'perporsi' && p.item_type !== 'paketan' && !isFoodCategory(p.category)
+  );
   const duplicateProduct = findDuplicateName(products, newProductName, editingProductId);
   const duplicateIngredient = !restockIngredientId && findDuplicateName(ingredients, restockIngName);
   const duplicateRecipeIngredients = hasDuplicateNames(recipeIngredients);
   const existingRecipe = recipes.find((r) => Number(r.product_id) === Number(recipeProductId));
   const duplicateRecipe = existingRecipe && Number(existingRecipe.id) !== Number(editingRecipeId);
-  const paketanProducts = products.filter((p) => p.item_type === 'paketan');
   const activeProducts = products.filter((p) => Number(p.active) === 1);
   const inactiveProducts = products.filter((p) => Number(p.active) !== 1);
 
@@ -410,7 +426,11 @@ export default function Admin() {
 
   const openEditProductModal = (prod) => {
     setEditingProductId(prod.id);
-    setNewProductItemType(prod.item_type || 'satuan');
+    setNewProductItemType(
+      prod.item_type !== 'paketan' && isFoodCategory(prod.category)
+        ? 'perporsi'
+        : prod.item_type || 'satuan'
+    );
     setNewProductName(prod.name);
     setNewProductCategory(prod.category);
     setNewProductPriceM(prod.price_m);
@@ -466,7 +486,7 @@ export default function Admin() {
     e.preventDefault();
     if (duplicateProduct) return showNotice('Menu sudah ada. Gunakan nama menu lain atau ubah menu yang sudah ada.', 'error');
     if (newProductItemType === 'perporsi' && (!Number.isInteger(Number(newProductStock)) || Number(newProductStock) < 0 || newProductStock === '')) {
-      return showNotice('Stok harus berupa jumlah porsi bulat minimal 0.', 'error');
+      return showNotice('Stok harus berupa jumlah pcs bulat minimal 0.', 'error');
     }
     setSavingProduct(true);
 
@@ -795,6 +815,57 @@ export default function Admin() {
     }
   };
 
+  // kelola stok makanan per pcs
+  const openFoodRestock = (product, mode = 'add') => {
+    setActiveTab('restock');
+    setRestockTargetTab('food');
+    setRestockFoodMode(mode);
+    setRestockFoodProductId(String(product.id));
+    setRestockFoodQty(mode === 'set' ? String(product.max_stock ?? product.stock ?? 0) : '');
+    setRestockFoodNote('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleRestockFood = async (e) => {
+    e?.preventDefault();
+    const target = foodStockProducts.find((p) => String(p.id) === String(restockFoodProductId));
+    if (!target) {
+      showNotice('Pilih menu makanan yang akan ditambah stoknya.', 'error');
+      return;
+    }
+    const qty = Number(restockFoodQty);
+    const minQty = restockFoodMode === 'set' ? 0 : 1;
+    if (restockFoodQty === '' || !Number.isInteger(qty) || qty < minQty) {
+      showNotice(
+        restockFoodMode === 'set'
+          ? 'Masukkan jumlah stok pcs bulat minimal 0.'
+          : 'Masukkan jumlah tambahan stok pcs bulat minimal 1.',
+        'error'
+      );
+      return;
+    }
+    setSavingFoodRestock(true);
+    try {
+      const { data } = await api.post(`/products/${target.id}/restock`, {
+        qty,
+        mode: restockFoodMode,
+        note:
+          restockFoodNote.trim() ||
+          (restockFoodMode === 'set'
+            ? `Atur kapasitas penuh 100% ${target.name} (${qty} pcs)`
+            : `Tambah stok ${target.name} (+${qty} pcs)`),
+      });
+      showNotice(data.message || `Stok ${target.name} berhasil diperbarui.`);
+      setRestockFoodQty('');
+      setRestockFoodNote('');
+      loadData();
+    } catch (err) {
+      showNotice(apiErrorMessage(err, 'Gagal memperbarui stok makanan (pcs).'), 'error');
+    } finally {
+      setSavingFoodRestock(false);
+    }
+  };
+
   // hapus bahan baku gudang
   const handleDeleteIngredient = async (ing) => {
     if (!window.confirm(`Hapus bahan "${ing.name}" dari gudang?`)) return;
@@ -1010,7 +1081,7 @@ export default function Admin() {
               <div className="stock-alert-pills">
                 {lockedProducts.map((p) => (
                   <span key={p.id} className="stock-alert-pill is-locked">
-                    <strong>{p.name}</strong> • Sisa {p.stock} porsi ({p.stock_percent ?? 0}%)
+                    <strong>{p.name}</strong> • Sisa {p.stock} {p.item_type === 'perporsi' ? 'pcs' : 'porsi'} ({p.stock_percent ?? 0}%)
                     {p.limiting_reason && <small> — {p.limiting_reason}</small>}
                   </span>
                 ))}
@@ -1024,7 +1095,7 @@ export default function Admin() {
               <div className="stock-alert-pills">
                 {warningProducts.map((p) => (
                   <span key={p.id} className="stock-alert-pill is-warning">
-                    <strong>{p.name}</strong> • Sisa {p.stock} porsi ({p.stock_percent ?? 0}%)
+                    <strong>{p.name}</strong> • Sisa {p.stock} {p.item_type === 'perporsi' ? 'pcs' : 'porsi'} ({p.stock_percent ?? 0}%)
                     {p.limiting_reason && <small> — {p.limiting_reason}</small>}
                   </span>
                 ))}
@@ -1579,7 +1650,7 @@ export default function Admin() {
                               <span
                                 className={`badge ${p.item_type === 'paketan' ? 'badge-amber' : 'badge-brown'}`}
                               >
-                                {p.item_type === 'paketan' ? 'Paketan' : `${p.item_type === 'perporsi' ? 'Per Porsi' : 'Satuan'} • ${p.category}`}
+                                {p.item_type === 'paketan' ? 'Paketan' : `${p.item_type === 'perporsi' ? 'Per Pcs' : 'Satuan'} • ${p.category}`}
                               </span>
                               <span
                                 className={`badge ${
@@ -1587,10 +1658,10 @@ export default function Admin() {
                                 }`}
                               >
                                 {Number(p.active) !== 1 ? 'Nonaktif' : isLocked
-                                  ? 'Terkunci (Tidak cukup 1 porsi)'
+                                  ? p.item_type === 'perporsi' ? 'Stok Habis (0 pcs)' : 'Terkunci (Tidak cukup 1 porsi)'
                                   : isWarning
                                   ? 'Menipis (≤20%)'
-                                  : p.item_type === 'perporsi' ? 'Stok Porsi Aman' : 'Stok Bahan Aman'}
+                                  : p.item_type === 'perporsi' ? 'Stok Pcs Aman' : 'Stok Bahan Aman'}
                               </span>
                             </div>
                             <h3 className="admin-menu-title">{p.name}</h3>
@@ -1604,7 +1675,7 @@ export default function Admin() {
                               {p.item_type === 'paketan'
                                 ? 'Harga Paket'
                                 : isFoodCategory(p.category) || p.item_type === 'perporsi'
-                                ? 'Harga Porsi'
+                                ? 'Harga per Pcs'
                                 : 'Harga (Regular M / Large L)'}
                             </small>
                             <strong>
@@ -1618,10 +1689,12 @@ export default function Admin() {
                             </strong>
                           </div>
                           <div className="admin-menu-stat-box">
-                            <small>{p.item_type === 'perporsi' ? 'Stok Porsi' : 'Kapasitas Porsi Gudang'}</small>
+                            <small>{p.item_type === 'perporsi' ? 'Stok Makanan (pcs)' : 'Kapasitas Porsi Gudang'}</small>
                             <strong className={isLocked ? 'text-red' : isWarning ? 'text-amber' : 'text-green'}>
                               {productHasSize(p, isFoodCategory(p.category))
                                 ? `Bisa dibuat: ${p.stock_m ?? p.stock} porsi M / ${p.stock_l ?? p.stock} porsi L (${pct}%)`
+                                : p.item_type === 'perporsi'
+                                ? `Tersedia: ${p.stock_m ?? p.stock} pcs (${pct}%)`
                                 : `Tersedia: ${p.stock_m ?? p.stock} porsi (${pct}%)`}
                             </strong>
                           </div>
@@ -1629,7 +1702,7 @@ export default function Admin() {
 
                         <div className="pos-meter-wrap" style={{ marginTop: 0 }}>
                           <div className="pos-meter-labels">
-                            <span>{p.item_type === 'perporsi' ? 'Stok per porsi' : p.limiting_reason || 'Stok bahan baku'}</span>
+                            <span>{p.item_type === 'perporsi' ? 'Stok per pcs' : p.limiting_reason || 'Stok bahan baku'}</span>
                             <strong>{pct}%</strong>
                           </div>
                           <div className="pos-meter-track">
@@ -1652,7 +1725,7 @@ export default function Admin() {
                               ))}
                             </div>
                           ) : p.item_type === 'perporsi' ? (
-                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => openEditProductModal(p)}>Atur Stok Porsi</button>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => openFoodRestock(p, 'add')}>+ Restock Pcs</button>
                           ) : (
                             <button
                               type="button"
@@ -1961,259 +2034,472 @@ export default function Admin() {
             </div>
           )}
 
-          {/* stok bahan gudang */}
+          {/* stok makanan per pcs & bahan baku gudang */}
           {activeTab === 'restock' && (
             <div>
               {renderStockAlertBanner()}
 
+              <div className="pos-segmented" style={{ marginBottom: '20px' }}>
+                <button
+                  type="button"
+                  className={`pos-seg-btn ${restockTargetTab === 'food' ? 'active' : ''}`}
+                  onClick={() => setRestockTargetTab('food')}
+                >
+                  <span>Stok Makanan (Per Pcs)</span>
+                  <em className="pos-seg-count">{foodStockProducts.length}</em>
+                </button>
+                <button
+                  type="button"
+                  className={`pos-seg-btn ${restockTargetTab === 'ingredients' ? 'active' : ''}`}
+                  onClick={() => setRestockTargetTab('ingredients')}
+                >
+                  <span>Stok Bahan Baku (Minuman)</span>
+                  <em className="pos-seg-count">{ingredients.length}</em>
+                </button>
+              </div>
+
               <div className="restock-layout">
-                {/* form stok bahan */}
-                <div className="card restock-form">
-                  <div className="card-head">
-                    <div>
-                      <h3>Kelola Stok Bahan Baku</h3>
-                      <p>Stok bahan baku</p>
-                    </div>
-                  </div>
-
-                  <div className="card-pad">
-                    <div className="chips" style={{ marginBottom: '18px' }}>
-                      <button
-                        type="button"
-                        className={`chip ${restockActionMode === 'add' ? 'active' : ''}`}
-                        onClick={() => setRestockActionMode('add')}
-                      >
-                        + Tambah Stok Masuk
-                      </button>
-                      <button
-                        type="button"
-                        className={`chip ${restockActionMode === 'set' ? 'active' : ''}`}
-                        onClick={() => setRestockActionMode('set')}
-                      >
-                        Atur Kapasitas Penuh (100%)
-                      </button>
-                    </div>
-
-                    <form onSubmit={handleRestockIngredient}>
-                      <label className="field">
-                        <span className="field-label">Bahan yang Akan Dikelola</span>
-                        <select className="select" value={restockIngredientId} onChange={(e) => {
-                          const id = e.target.value;
-                          const selected = ingredients.find((ing) => String(ing.id) === id);
-                          setRestockIngredientId(id);
-                          setRestockIngName(selected?.name || '');
-                          setRestockIngUnit(selected?.unit || 'ml');
-                          setRestockIngAmount('');
-                        }}>
-                          <option value="">+ Buat Bahan Baru</option>
-                          {ingredients.map((ing) => <option key={ing.id} value={ing.id}>{ing.name} — {ing.stock_amount} {ing.unit}</option>)}
-                        </select>
-                      </label>
-                      <label className="field" style={{ marginTop: '16px' }}>
-                        <span className="field-label">{restockIngredientId ? 'Nama Bahan Terpilih' : 'Nama Bahan Baru'}</span>
-                        <input
-                          type="text"
-                          required
-                          readOnly={Boolean(restockIngredientId)}
-                          className="input"
-                          placeholder="Contoh: Espresso House Blend"
-                          value={restockIngName}
-                          onChange={(e) => setRestockIngName(e.target.value)}
-                        />
-                        {duplicateIngredient && <small role="alert" className="text-red">Bahan sudah ada. Pilih bahan yang sudah ada untuk restock.</small>}
-                      </label>
-
-                      <div className="form-grid" style={{ marginTop: '16px' }}>
-                        <label className="field">
-                          <span className="field-label">
-                            {restockActionMode === 'set'
-                              ? `Stok 100% Baru (${restockIngUnit})`
-                              : `Jumlah Masuk (+${restockIngUnit})`}
-                          </span>
-                          <input
-                            type="number"
-                            min="0.1"
-                            max="500000"
-                            step="any"
-                            required
-                            className="input"
-                            placeholder={restockActionMode === 'set' ? 'Contoh: 12' : 'Contoh: 500'}
-                            value={restockIngAmount}
-                            onChange={(e) => setRestockIngAmount(e.target.value)}
-                          />
-                        </label>
-
-                        <label className="field">
-                          <span className="field-label">Satuan Takaran</span>
-                          <select
-                            className="select"
-                            value={restockIngUnit}
-                            disabled={Boolean(restockIngredientId)}
-                            onChange={(e) => setRestockIngUnit(e.target.value)}
-                          >
-                            {RECIPE_UNITS.map((u) => (
-                              <option key={u} value={u}>
-                                {u}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      </div>
-
-                      <label className="field" style={{ marginTop: '16px' }}>
-                        <span className="field-label">Catatan Gudang (Opsional)</span>
-                        <input
-                          type="text"
-                          maxLength={200}
-                          className="input"
-                          placeholder="Contoh: Restock susu & biji kopi pagi"
-                          value={restockIngNote}
-                          onChange={(e) => setRestockIngNote(e.target.value)}
-                        />
-                      </label>
-
-                      <button
-                        type="submit"
-                        disabled={savingIngRestock || Boolean(duplicateIngredient)}
-                        className="btn btn-primary btn-block"
-                        style={{ marginTop: '22px' }}
-                      >
-                        {savingIngRestock
-                          ? 'Menyimpan...'
-                          : restockActionMode === 'set'
-                          ? `Simpan & Jadikan 100% (${restockIngUnit})`
-                          : `Tambah Stok Bahan (+${restockIngUnit})`}
-                      </button>
-                    </form>
-                  </div>
-                </div>
-
-                <div style={{ display: 'grid', gap: '24px' }}>
-                  {/* daftar bahan gudang */}
-                  <div className="card">
-                    <div className="card-head" style={{ flexWrap: 'wrap', gap: '14px' }}>
+                {restockTargetTab === 'food' ? (
+                  <div className="card restock-form">
+                    <div className="card-head">
                       <div>
-                        <h3>Daftar Stok Bahan Baku</h3>
-                        <p>Stok bahan baku</p>
-                      </div>
-                      <div className="head-action" style={{ minWidth: '250px' }}>
-                        <div className="search-box">
-                          <IconSearch size={16} />
-                          <input
-                            type="text"
-                            placeholder="Cari nama bahan..."
-                            value={ingSearch}
-                            onChange={(e) => setIngSearch(e.target.value)}
-                          />
-                          {ingSearch && (
-                            <button type="button" className="search-clear" onClick={() => setIngSearch('')}>
-                              ✕
-                            </button>
-                          )}
-                        </div>
+                        <h3>Kelola Stok Makanan (Per Pcs)</h3>
+                        <p>Tambah stok pcs makanan tanpa resep</p>
                       </div>
                     </div>
 
                     <div className="card-pad">
-                      {filteredIngredients.length === 0 ? (
-                        <div className="empty">
-                          <strong>Bahan Baku Tidak Ditemukan</strong>
-                        </div>
-                      ) : (
-                        <div className="ing-stock-grid">
-                          {filteredIngredients.map((ing) => (
-                            <div
-                              key={ing.id}
-                              className={`ing-meter-card ${
-                                ing.is_locked ? 'is-locked' : ing.is_warning ? 'is-warning' : ''
-                              }`}
-                            >
-                              <div className="ing-meter-top">
-                                <strong>{ing.name}</strong>
-                                <span
-                                  className={`badge ${
-                                    ing.is_locked
-                                      ? 'badge-red'
-                                      : ing.is_warning
-                                      ? 'badge-amber'
-                                      : 'badge-green'
-                                  }`}
-                                >
-                                  {ing.stock_percent}%
-                                </span>
-                              </div>
+                      <div className="chips" style={{ marginBottom: '18px' }}>
+                        <button
+                          type="button"
+                          className={`chip ${restockFoodMode === 'add' ? 'active' : ''}`}
+                          onClick={() => setRestockFoodMode('add')}
+                        >
+                          + Tambah Stok Masuk (pcs)
+                        </button>
+                        <button
+                          type="button"
+                          className={`chip ${restockFoodMode === 'set' ? 'active' : ''}`}
+                          onClick={() => setRestockFoodMode('set')}
+                        >
+                          Atur Kapasitas Penuh (100%)
+                        </button>
+                      </div>
 
-                              <div className="ing-meter-values">
-                                <span>
-                                  Tersedia: <strong>{Number(ing.stock_amount).toLocaleString('id-ID')}</strong>{' '}
-                                  {ing.unit}
-                                </span>
-                                <small>
-                                  100%: {Number(ing.max_amount).toLocaleString('id-ID')} {ing.unit}
-                                </small>
-                              </div>
+                      <form onSubmit={handleRestockFood}>
+                        <label className="field">
+                          <span className="field-label">Menu Makanan (Per Pcs)</span>
+                          <select
+                            className="select"
+                            required
+                            value={restockFoodProductId}
+                            onChange={(e) => {
+                              setRestockFoodProductId(e.target.value);
+                              if (restockFoodMode === 'set') {
+                                const selected = foodStockProducts.find((p) => String(p.id) === e.target.value);
+                                setRestockFoodQty(selected ? String(selected.max_stock ?? selected.stock ?? 0) : '');
+                              }
+                            }}
+                          >
+                            <option value="">-- Pilih Menu Makanan --</option>
+                            {foodStockProducts.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} — {p.stock} pcs
+                              </option>
+                            ))}
+                          </select>
+                        </label>
 
-                              <div className="ing-progress-track">
-                                <div
-                                  className={`ing-progress-fill ${
-                                    ing.is_locked ? 'locked' : ing.is_warning ? 'warning' : ''
-                                  }`}
-                                  style={{ width: `${Math.min(100, Math.max(3, ing.stock_percent))}%` }}
-                                />
-                              </div>
+                        <label className="field" style={{ marginTop: '16px' }}>
+                          <span className="field-label">
+                            {restockFoodMode === 'set' ? 'Stok 100% Baru (pcs)' : 'Jumlah Masuk (+pcs)'}
+                          </span>
+                          <input
+                            type="number"
+                            min={restockFoodMode === 'set' ? '0' : '1'}
+                            max="50000"
+                            step="1"
+                            required
+                            className="input"
+                            placeholder={restockFoodMode === 'set' ? 'Contoh: 50' : 'Contoh: 20'}
+                            value={restockFoodQty}
+                            onChange={(e) => setRestockFoodQty(e.target.value)}
+                          />
+                        </label>
 
-                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: 'auto', paddingTop: '8px' }}>
-                                <button
-                                  type="button"
-                                  className="btn btn-soft btn-sm"
-                                  style={{ justifyContent: 'center', whiteSpace: 'nowrap' }}
-                                  onClick={() => {
-                                    setRestockActionMode('add');
-                                    setRestockIngredientId(String(ing.id));
-                                    setRestockIngName(ing.name);
-                                    setRestockIngUnit(ing.unit);
-                                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                                  }}
-                                >
-                                  + Tambah {ing.unit}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-sm"
-                                  style={{ justifyContent: 'center', whiteSpace: 'nowrap' }}
-                                  onClick={() => {
-                                    setRestockActionMode('set');
-                                    setRestockIngredientId(String(ing.id));
-                                    setRestockIngName(ing.name);
-                                    setRestockIngUnit(ing.unit);
-                                    setRestockIngAmount(String(ing.max_amount));
-                                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                                  }}
-                                >
-                                  Atur 100%
-                                </button>
-                                <button
-                                  type="button"
-                                  className="btn btn-danger btn-sm"
-                                  style={{ gridColumn: '1 / -1', justifyContent: 'center' }}
-                                  onClick={() => handleDeleteIngredient(ing)}
-                                >
-                                  Hapus Bahan
-                                </button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                        <label className="field" style={{ marginTop: '16px' }}>
+                          <span className="field-label">Catatan Restock (Opsional)</span>
+                          <input
+                            type="text"
+                            maxLength={200}
+                            className="input"
+                            placeholder="Contoh: Restock cireng & burger pagi"
+                            value={restockFoodNote}
+                            onChange={(e) => setRestockFoodNote(e.target.value)}
+                          />
+                        </label>
+
+                        <button
+                          type="submit"
+                          disabled={savingFoodRestock || !restockFoodProductId}
+                          className="btn btn-primary btn-block"
+                          style={{ marginTop: '22px' }}
+                        >
+                          {savingFoodRestock
+                            ? 'Menyimpan...'
+                            : restockFoodMode === 'set'
+                            ? 'Simpan & Jadikan 100% (pcs)'
+                            : 'Tambah Stok Makanan (+pcs)'}
+                        </button>
+                      </form>
                     </div>
                   </div>
+                ) : (
+                  <div className="card restock-form">
+                    <div className="card-head">
+                      <div>
+                        <h3>Kelola Stok Bahan Baku</h3>
+                        <p>Stok bahan baku minuman</p>
+                      </div>
+                    </div>
+
+                    <div className="card-pad">
+                      <div className="chips" style={{ marginBottom: '18px' }}>
+                        <button
+                          type="button"
+                          className={`chip ${restockActionMode === 'add' ? 'active' : ''}`}
+                          onClick={() => setRestockActionMode('add')}
+                        >
+                          + Tambah Stok Masuk
+                        </button>
+                        <button
+                          type="button"
+                          className={`chip ${restockActionMode === 'set' ? 'active' : ''}`}
+                          onClick={() => setRestockActionMode('set')}
+                        >
+                          Atur Kapasitas Penuh (100%)
+                        </button>
+                      </div>
+
+                      <form onSubmit={handleRestockIngredient}>
+                        <label className="field">
+                          <span className="field-label">Bahan yang Akan Dikelola</span>
+                          <select className="select" value={restockIngredientId} onChange={(e) => {
+                            const id = e.target.value;
+                            const selected = ingredients.find((ing) => String(ing.id) === id);
+                            setRestockIngredientId(id);
+                            setRestockIngName(selected?.name || '');
+                            setRestockIngUnit(selected?.unit || 'ml');
+                            setRestockIngAmount('');
+                          }}>
+                            <option value="">+ Buat Bahan Baru</option>
+                            {ingredients.map((ing) => <option key={ing.id} value={ing.id}>{ing.name} — {ing.stock_amount} {ing.unit}</option>)}
+                          </select>
+                        </label>
+                        <label className="field" style={{ marginTop: '16px' }}>
+                          <span className="field-label">{restockIngredientId ? 'Nama Bahan Terpilih' : 'Nama Bahan Baru'}</span>
+                          <input
+                            type="text"
+                            required
+                            readOnly={Boolean(restockIngredientId)}
+                            className="input"
+                            placeholder="Contoh: Espresso House Blend"
+                            value={restockIngName}
+                            onChange={(e) => setRestockIngName(e.target.value)}
+                          />
+                          {duplicateIngredient && <small role="alert" className="text-red">Bahan sudah ada. Pilih bahan yang sudah ada untuk restock.</small>}
+                        </label>
+
+                        <div className="form-grid" style={{ marginTop: '16px' }}>
+                          <label className="field">
+                            <span className="field-label">
+                              {restockActionMode === 'set'
+                                ? `Stok 100% Baru (${restockIngUnit})`
+                                : `Jumlah Masuk (+${restockIngUnit})`}
+                            </span>
+                            <input
+                              type="number"
+                              min="0.1"
+                              max="500000"
+                              step="any"
+                              required
+                              className="input"
+                              placeholder={restockActionMode === 'set' ? 'Contoh: 12' : 'Contoh: 500'}
+                              value={restockIngAmount}
+                              onChange={(e) => setRestockIngAmount(e.target.value)}
+                            />
+                          </label>
+
+                          <label className="field">
+                            <span className="field-label">Satuan Takaran</span>
+                            <select
+                              className="select"
+                              value={restockIngUnit}
+                              disabled={Boolean(restockIngredientId)}
+                              onChange={(e) => setRestockIngUnit(e.target.value)}
+                            >
+                              {RECIPE_UNITS.map((u) => (
+                                <option key={u} value={u}>
+                                  {u}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+
+                        <label className="field" style={{ marginTop: '16px' }}>
+                          <span className="field-label">Catatan Gudang (Opsional)</span>
+                          <input
+                            type="text"
+                            maxLength={200}
+                            className="input"
+                            placeholder="Contoh: Restock susu & biji kopi pagi"
+                            value={restockIngNote}
+                            onChange={(e) => setRestockIngNote(e.target.value)}
+                          />
+                        </label>
+
+                        <button
+                          type="submit"
+                          disabled={savingIngRestock || Boolean(duplicateIngredient)}
+                          className="btn btn-primary btn-block"
+                          style={{ marginTop: '22px' }}
+                        >
+                          {savingIngRestock
+                            ? 'Menyimpan...'
+                            : restockActionMode === 'set'
+                            ? `Simpan & Jadikan 100% (${restockIngUnit})`
+                            : `Tambah Stok Bahan (+${restockIngUnit})`}
+                        </button>
+                      </form>
+                    </div>
+                  </div>
+                )}
+
+                <div style={{ display: 'grid', gap: '24px' }}>
+                  {restockTargetTab === 'food' ? (
+                    <div className="card">
+                      <div className="card-head" style={{ flexWrap: 'wrap', gap: '14px' }}>
+                        <div>
+                          <h3>Daftar Stok Makanan (Per Pcs)</h3>
+                          <p>Stok langsung per pcs tanpa resep</p>
+                        </div>
+                        <div className="head-action" style={{ minWidth: '250px' }}>
+                          <div className="search-box">
+                            <IconSearch size={16} />
+                            <input
+                              type="text"
+                              placeholder="Cari nama makanan..."
+                              value={foodStockSearch}
+                              onChange={(e) => setFoodStockSearch(e.target.value)}
+                            />
+                            {foodStockSearch && (
+                              <button type="button" className="search-clear" onClick={() => setFoodStockSearch('')}>
+                                ✕
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="card-pad">
+                        {filteredFoodStockProducts.length === 0 ? (
+                          <div className="empty">
+                            <strong>Menu Makanan Tidak Ditemukan</strong>
+                          </div>
+                        ) : (
+                          <div className="ing-stock-grid">
+                            {filteredFoodStockProducts.map((p) => {
+                              const pct = Number(p.stock_percent ?? 100);
+                              const isLocked = Number(p.stock) < 1;
+                              const isWarning = !isLocked && pct <= 20;
+                              return (
+                                <div
+                                  key={p.id}
+                                  className={`ing-meter-card ${
+                                    isLocked ? 'is-locked' : isWarning ? 'is-warning' : ''
+                                  }`}
+                                >
+                                  <div className="ing-meter-top">
+                                    <strong>{p.name}</strong>
+                                    <span
+                                      className={`badge ${
+                                        isLocked ? 'badge-red' : isWarning ? 'badge-amber' : 'badge-green'
+                                      }`}
+                                    >
+                                      {pct}%
+                                    </span>
+                                  </div>
+
+                                  <div className="ing-meter-values">
+                                    <span>
+                                      Tersedia: <strong>{Number(p.stock).toLocaleString('id-ID')}</strong> pcs
+                                    </span>
+                                    <small>
+                                      100%: {Number(p.max_stock ?? p.stock).toLocaleString('id-ID')} pcs
+                                    </small>
+                                  </div>
+
+                                  <div className="ing-progress-track">
+                                    <div
+                                      className={`ing-progress-fill ${
+                                        isLocked ? 'locked' : isWarning ? 'warning' : ''
+                                      }`}
+                                      style={{ width: `${Math.min(100, Math.max(3, pct))}%` }}
+                                    />
+                                  </div>
+
+                                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: 'auto', paddingTop: '8px' }}>
+                                    <button
+                                      type="button"
+                                      className="btn btn-soft btn-sm"
+                                      style={{ justifyContent: 'center', whiteSpace: 'nowrap' }}
+                                      onClick={() => openFoodRestock(p, 'add')}
+                                    >
+                                      + Tambah pcs
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-secondary btn-sm"
+                                      style={{ justifyContent: 'center', whiteSpace: 'nowrap' }}
+                                      onClick={() => openFoodRestock(p, 'set')}
+                                    >
+                                      Atur 100%
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="card">
+                      <div className="card-head" style={{ flexWrap: 'wrap', gap: '14px' }}>
+                        <div>
+                          <h3>Daftar Stok Bahan Baku</h3>
+                          <p>Stok bahan baku minuman</p>
+                        </div>
+                        <div className="head-action" style={{ minWidth: '250px' }}>
+                          <div className="search-box">
+                            <IconSearch size={16} />
+                            <input
+                              type="text"
+                              placeholder="Cari nama bahan..."
+                              value={ingSearch}
+                              onChange={(e) => setIngSearch(e.target.value)}
+                            />
+                            {ingSearch && (
+                              <button type="button" className="search-clear" onClick={() => setIngSearch('')}>
+                                ✕
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="card-pad">
+                        {filteredIngredients.length === 0 ? (
+                          <div className="empty">
+                            <strong>Bahan Baku Tidak Ditemukan</strong>
+                          </div>
+                        ) : (
+                          <div className="ing-stock-grid">
+                            {filteredIngredients.map((ing) => (
+                              <div
+                                key={ing.id}
+                                className={`ing-meter-card ${
+                                  ing.is_locked ? 'is-locked' : ing.is_warning ? 'is-warning' : ''
+                                }`}
+                              >
+                                <div className="ing-meter-top">
+                                  <strong>{ing.name}</strong>
+                                  <span
+                                    className={`badge ${
+                                      ing.is_locked
+                                        ? 'badge-red'
+                                        : ing.is_warning
+                                        ? 'badge-amber'
+                                        : 'badge-green'
+                                    }`}
+                                  >
+                                    {ing.stock_percent}%
+                                  </span>
+                                </div>
+
+                                <div className="ing-meter-values">
+                                  <span>
+                                    Tersedia: <strong>{Number(ing.stock_amount).toLocaleString('id-ID')}</strong>{' '}
+                                    {ing.unit}
+                                  </span>
+                                  <small>
+                                    100%: {Number(ing.max_amount).toLocaleString('id-ID')} {ing.unit}
+                                  </small>
+                                </div>
+
+                                <div className="ing-progress-track">
+                                  <div
+                                    className={`ing-progress-fill ${
+                                      ing.is_locked ? 'locked' : ing.is_warning ? 'warning' : ''
+                                    }`}
+                                    style={{ width: `${Math.min(100, Math.max(3, ing.stock_percent))}%` }}
+                                  />
+                                </div>
+
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: 'auto', paddingTop: '8px' }}>
+                                  <button
+                                    type="button"
+                                    className="btn btn-soft btn-sm"
+                                    style={{ justifyContent: 'center', whiteSpace: 'nowrap' }}
+                                    onClick={() => {
+                                      setRestockActionMode('add');
+                                      setRestockIngredientId(String(ing.id));
+                                      setRestockIngName(ing.name);
+                                      setRestockIngUnit(ing.unit);
+                                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                                    }}
+                                  >
+                                    + Tambah {ing.unit}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    style={{ justifyContent: 'center', whiteSpace: 'nowrap' }}
+                                    onClick={() => {
+                                      setRestockActionMode('set');
+                                      setRestockIngredientId(String(ing.id));
+                                      setRestockIngName(ing.name);
+                                      setRestockIngUnit(ing.unit);
+                                      setRestockIngAmount(String(ing.max_amount));
+                                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                                    }}
+                                  >
+                                    Atur 100%
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-danger btn-sm"
+                                    style={{ gridColumn: '1 / -1', justifyContent: 'center' }}
+                                    onClick={() => handleDeleteIngredient(ing)}
+                                  >
+                                    Hapus Bahan
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                   {/* riwayat mutasi stok */}
                   <div className="card">
                     <div className="card-head" style={{ flexWrap: 'wrap', gap: '14px' }}>
                       <div>
-                        <h3>Riwayat Mutasi Bahan Baku Gudang (IN / OUT)</h3>
-                        <p>Catatan penambahan stok bahan gudang dan pemotongan otomatis dari transaksi kasir</p>
+                        <h3>Riwayat Mutasi Stok Gudang & Makanan (IN / OUT)</h3>
+                        <p>Catatan penambahan stok pcs makanan, stok bahan baku, dan pemotongan otomatis dari transaksi kasir</p>
                       </div>
                       <div
                         className="head-action"
@@ -2734,7 +3020,7 @@ export default function Admin() {
                       <button type="button" className={`chip ${newProductItemType === 'perporsi' ? 'active' : ''}`} onClick={() => {
                         setNewProductItemType('perporsi');
                         if (newProductCategory === 'Bundling') setNewProductCategory('Snack');
-                      }}>Per Porsi (Tanpa Resep)</button>
+                      }}>Per Pcs / Makanan (Tanpa Resep)</button>
                       <button
                         type="button"
                         className={`chip ${newProductItemType === 'paketan' ? 'active' : ''}`}
@@ -2772,7 +3058,7 @@ export default function Admin() {
                       value={newProductCategory}
                       onChange={(e) => {
                         setNewProductCategory(e.target.value);
-                        if (!editingProductId && isFoodCategory(e.target.value) && newProductItemType !== 'paketan') setNewProductItemType('perporsi');
+                        if (isFoodCategory(e.target.value) && newProductItemType !== 'paketan') setNewProductItemType('perporsi');
                       }}
                     >
                       {CATEGORIES.map((cat) => (
@@ -2788,7 +3074,7 @@ export default function Admin() {
                       {newProductItemType === 'paketan'
                         ? 'Harga Paket (Rp)'
                         : isFoodCategory(newProductCategory) || newProductItemType === 'perporsi'
-                        ? 'Harga Porsi (Rp)'
+                        ? 'Harga per Pcs (Rp)'
                         : 'Harga Regular / M (Rp)'}
                     </span>
                     <input
@@ -2822,10 +3108,10 @@ export default function Admin() {
 
                   {newProductItemType === 'perporsi' && (
                     <label className="field span-2">
-                      <span className="field-label">{editingProductId ? 'Atur Stok Tersedia (porsi)' : 'Stok Awal (porsi)'}</span>
+                      <span className="field-label">{editingProductId ? 'Atur Stok Tersedia (pcs)' : 'Stok Awal (pcs)'}</span>
                       <input type="number" className="input" required min="0" max="1000000" step="1" value={newProductStock} onChange={(e) => setNewProductStock(e.target.value)} />
-                      <small>Jumlah porsi bulat, satu harga, tanpa ukuran, gula, atau bahan resep. Simpan untuk menerapkan perubahan.</small>
-                      {editingProductId && products.find((p) => p.id === editingProductId)?.item_type !== 'perporsi' && <small role="status">Menu akan diubah menjadi Per Porsi saat disimpan. Resep lama tidak digunakan.</small>}
+                      <small>Jumlah stok per pcs bulat, satu harga, tanpa ukuran, gula, atau bahan resep. Simpan untuk menerapkan perubahan.</small>
+                      {editingProductId && products.find((p) => p.id === editingProductId)?.item_type !== 'perporsi' && <small role="status">Menu akan diubah menjadi Per Pcs saat disimpan. Resep lama tidak digunakan.</small>}
                     </label>
                   )}
 

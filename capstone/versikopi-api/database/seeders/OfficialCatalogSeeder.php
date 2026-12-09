@@ -45,9 +45,6 @@ class OfficialCatalogSeeder extends Seeder
             ['name' => 'Seduhan Teh Hitam', 'unit' => 'ml', 'current_stock' => 6000, 'max_stock' => 6000],
             ['name' => 'Air Mineral', 'unit' => 'ml', 'current_stock' => 9000, 'max_stock' => 9000],
             ['name' => 'Es Batu Kristal', 'unit' => 'gr', 'current_stock' => 10000, 'max_stock' => 10000],
-            ['name' => 'Kentang & Bumbu Snack', 'unit' => 'gr', 'current_stock' => 5000, 'max_stock' => 5000],
-            ['name' => 'Roti Bun & Patty Burger', 'unit' => 'gr', 'current_stock' => 4200, 'max_stock' => 4200],
-            ['name' => 'Bahan Cireng & Dimsum', 'unit' => 'gr', 'current_stock' => 4000, 'max_stock' => 4000],
         ];
 
         foreach ($officialIngredients as $ing) {
@@ -347,94 +344,70 @@ class OfficialCatalogSeeder extends Seeder
                 'note' => 'Minuman teh klasik paling hemat dan menyegarkan.',
             ],
 
-            // Snack
+            // Snack (dijual per pcs tanpa resep)
             [
                 'name' => 'Cireng Isi Ayam (5 pcs)',
                 'category' => 'Snack',
+                'item_type' => 'perporsi',
                 'description' => '5 pcs cireng renyah isi ayam suwir gurih lengkap dengan saus sambal.',
                 'price_m' => 10000,
                 'price_l' => 10000,
                 'gradient' => '#E4BE8E,#B8864B',
                 'image_url' => '/products/cireng-ayam.jpg',
-                'prep_time' => '4 Menit',
-                'ingredients' => [
-                    ['name' => 'Bahan Cireng & Dimsum', 'amount_m' => '125', 'amount_l' => '125', 'unit' => 'gr'],
-                ],
-                'steps' => "1. Goreng 5 pcs cireng isi ayam dengan api sedang hingga matang merata.\n2. Tiriskan dan sajikan hangat bersama saus sambal.",
-                'note' => 'Sajikan selagi hangat dan renyah.',
             ],
             [
                 'name' => 'Dimsum Keju (4 pcs)',
                 'category' => 'Snack',
+                'item_type' => 'perporsi',
                 'description' => '4 pcs kudapan goreng renyah dengan isian keju lumer melimpah & saus.',
                 'price_m' => 13000,
                 'price_l' => 13000,
                 'gradient' => '#E5C585,#B38E46',
                 'image_url' => '/products/dimsum-keju.jpg',
-                'prep_time' => '4 Menit',
-                'ingredients' => [
-                    ['name' => 'Bahan Cireng & Dimsum', 'amount_m' => '140', 'amount_l' => '140', 'unit' => 'gr'],
-                ],
-                'steps' => "1. Goreng 4 pcs hingga kulit keemasan dan keju di dalamnya meleleh.\n2. Sajikan bersama saus cocolan.",
-                'note' => 'Keju lumer saat digigit hangat.',
             ],
             [
                 'name' => 'French Fries (Kentang Kecil)',
                 'category' => 'Snack',
+                'item_type' => 'perporsi',
                 'description' => 'Kentang goreng potong kecil (shoestring) renyah bertabur bumbu gurih.',
                 'price_m' => 8000,
-                'price_l' => 10000,
+                'price_l' => 8000,
                 'gradient' => '#E5C585,#B38E46',
                 'image_url' => '/products/french-fries.jpg',
-                'prep_time' => '3 Menit',
-                'ingredients' => [
-                    ['name' => 'Kentang & Bumbu Snack', 'amount_m' => '100', 'amount_l' => '130', 'unit' => 'gr'],
-                ],
-                'steps' => "1. Goreng kentang shoestring hingga garing keemasan.\n2. Taburi bumbu parsley gurih dan sajikan di paper cup.",
-                'note' => 'Potongan kecil (shoestring) ekstra renyah.',
             ],
             [
                 'name' => 'Kentang Potong Gede (Crinkle Cut)',
                 'category' => 'Snack',
+                'item_type' => 'perporsi',
                 'description' => 'Kentang goreng potongan besar bergelombang (crinkle cut) garing di luar.',
                 'price_m' => 10000,
-                'price_l' => 12000,
+                'price_l' => 10000,
                 'gradient' => '#E4BE8E,#B8864B',
                 'image_url' => '/products/kentang-crinkle.jpg',
-                'prep_time' => '3.5 Menit',
-                'ingredients' => [
-                    ['name' => 'Kentang & Bumbu Snack', 'amount_m' => '130', 'amount_l' => '160', 'unit' => 'gr'],
-                ],
-                'steps' => "1. Goreng kentang crinkle cut hingga keemasan.\n2. Taburi bumbu gurih dan sajikan hangat.",
-                'note' => 'Potongan besar lembut di dalam dan renyah di luar.',
             ],
             [
                 'name' => 'Burger',
                 'category' => 'Snack',
+                'item_type' => 'perporsi',
                 'description' => 'Roti bun lembut dengan patty krispi, selada segar, timun, dan saus spesial.',
                 'price_m' => 10000,
-                'price_l' => 13000,
+                'price_l' => 10000,
                 'gradient' => '#D8B493,#A67C58',
                 'image_url' => '/products/burger.jpg',
-                'prep_time' => '4 Menit',
-                'ingredients' => [
-                    ['name' => 'Roti Bun & Patty Burger', 'amount_m' => '140', 'amount_l' => '180', 'unit' => 'gr'],
-                ],
-                'steps' => "1. Panggang roti bun dengan sedikit butter.\n2. Goreng patty hingga krispi.\n3. Susun roti, selada, timun, patty, saus keju, dan saus sambal.",
-                'note' => 'Menu snack favorit pengganjal lapar.',
             ],
         ];
 
         $productIdsByName = [];
         foreach ($satuanMenus as $m) {
+            $itemType = $m['item_type'] ?? 'satuan';
             $prodId = DB::table('products')->insertGetId([
                 'name' => $m['name'],
                 'category' => $m['category'],
-                'item_type' => 'satuan',
+                'item_type' => $itemType,
                 'description' => $m['description'],
                 'bundle_items' => null,
                 'price_m' => $m['price_m'],
-                'price_l' => $m['price_l'],
+                'price_l' => $itemType === 'perporsi' ? $m['price_m'] : $m['price_l'],
                 'stock' => 60,
                 'max_stock' => 60,
                 'emoji' => $m['category'] === 'Snack' ? 'SNACK' : 'KOPI',
@@ -447,15 +420,17 @@ class OfficialCatalogSeeder extends Seeder
 
             $productIdsByName[$m['name']] = $prodId;
 
-            DB::table('recipes')->insert([
-                'product_id' => $prodId,
-                'prep_time' => $m['prep_time'],
-                'ingredients' => json_encode($m['ingredients'], JSON_UNESCAPED_UNICODE),
-                'steps' => $m['steps'],
-                'barista_note' => $m['note'],
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            if ($itemType !== 'perporsi' && ! empty($m['ingredients'])) {
+                DB::table('recipes')->insert([
+                    'product_id' => $prodId,
+                    'prep_time' => $m['prep_time'],
+                    'ingredients' => json_encode($m['ingredients'], JSON_UNESCAPED_UNICODE),
+                    'steps' => $m['steps'],
+                    'barista_note' => $m['note'],
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
         }
 
         // daftar menu paketan resmi dari daftar harga

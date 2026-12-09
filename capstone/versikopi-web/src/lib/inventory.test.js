@@ -152,5 +152,5 @@ test('portion live view removes old recipes and material limiting reason', () =>
   const portion = { ...drink, stock: 5, item_type: 'perporsi', limiting_reason: 'Milk (10 ml)' };
   const { liveProducts: [live] } = calculateInventory([portion], []);
   assert.deepEqual(live.recipe_summary, []);
-  assert.equal(live.limiting_reason, 'Stok per porsi');
+  assert.equal(live.limiting_reason, 'Stok per pcs');
 });

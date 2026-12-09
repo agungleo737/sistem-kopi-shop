@@ -106,6 +106,55 @@ class PortionMenuTest extends TestCase
         $this->assertDatabaseHas('ingredients_stock', ['name' => 'Bahan Lama', 'current_stock' => 1000]);
     }
 
+    public function test_food_category_automatically_uses_per_pcs_stock_and_supports_add_and_set_restock(): void
+    {
+        Sanctum::actingAs(User::factory()->create(['role' => 'admin']));
+
+        $id = $this->postJson('/api/products', [
+            'name' => 'Croissant Butter',
+            'category' => 'Pastry',
+            'price_m' => 18000,
+            'stock' => 10,
+        ])->assertCreated()->json('id');
+
+        $this->assertDatabaseHas('products', [
+            'id' => $id,
+            'item_type' => 'perporsi',
+            'price_m' => 18000,
+            'price_l' => 18000,
+            'stock' => 10,
+        ]);
+
+        $this->postJson("/api/products/{$id}/restock", [
+            'qty' => 15,
+            'mode' => 'add',
+            'note' => 'Restock pagi',
+        ])->assertOk()->assertJsonPath('new_stock', 25);
+
+        $this->assertDatabaseHas('products', ['id' => $id, 'stock' => 25]);
+        $this->assertDatabaseHas('inventory_logs', [
+            'product_id' => $id,
+            'type' => 'in',
+            'qty' => 15,
+            'stock_after' => 25,
+            'reference' => 'RESTOCK-PCS',
+        ]);
+
+        $this->postJson("/api/products/{$id}/restock", [
+            'qty' => 40,
+            'mode' => 'set',
+            'note' => 'Set stok penuh',
+        ])->assertOk()->assertJsonPath('new_stock', 40);
+
+        $this->assertDatabaseHas('products', ['id' => $id, 'stock' => 40, 'max_stock' => 40]);
+        $this->assertDatabaseHas('inventory_logs', [
+            'product_id' => $id,
+            'qty' => 15,
+            'stock_after' => 40,
+            'reference' => 'SET-PCS',
+        ]);
+    }
+
     private function createFoodWithObsoleteRecipe(): int
     {
         Sanctum::actingAs(User::factory()->create(['role' => 'admin']));

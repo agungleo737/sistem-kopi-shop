@@ -15,6 +15,21 @@ class PosController extends Controller
 {
     private const ALLOWED_CATEGORIES = ['Signature', 'Coffee', 'Non-Coffee', 'Pastry', 'Snack', 'Bundling'];
 
+    private const FOOD_CATEGORIES = ['Pastry', 'Snack'];
+
+    private function isFoodCategory(?string $category): bool
+    {
+        return in_array(mb_strtolower(trim((string) $category)), ['snack', 'pastry', 'makanan', 'food'], true);
+    }
+
+    private function isPerPcsProduct(object|array $product): bool
+    {
+        $itemType = is_array($product) ? ($product['item_type'] ?? 'satuan') : ($product->item_type ?? 'satuan');
+        $category = is_array($product) ? ($product['category'] ?? '') : ($product->category ?? '');
+
+        return $itemType === 'perporsi' || ($itemType !== 'paketan' && $this->isFoodCategory($category));
+    }
+
     private const ALLOWED_SUGAR = ['100%', '75%', '50%', '25%', '0%'];
 
     private const ALLOWED_UNITS = ['ml', 'gr', 'shot', 'pump', 'pcs', 'sdm', 'sdt'];
@@ -328,7 +343,7 @@ class PosController extends Controller
             'bundle_items.*.qty' => ['required_with:bundle_items', 'integer', 'min:1', 'max:50'],
             'description' => ['nullable', 'string', 'max:500'],
             'price_m' => ['required', 'integer', 'min:0', 'max:10000000'],
-            'price_l' => ['required_unless:item_type,perporsi', 'nullable', 'integer', 'min:0', 'max:10000000'],
+            'price_l' => ['nullable', 'integer', 'min:0', 'max:10000000'],
             'stock' => ['required', 'integer', 'min:0', 'max:100000'],
             'max_stock' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'gradient' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6},#[0-9A-Fa-f]{6}$/'],
@@ -339,6 +354,9 @@ class PosController extends Controller
         $name = $this->cleanName($data['name']);
         $this->assertUniqueMenuName($name);
         $itemType = $data['item_type'] ?? 'satuan';
+        if ($itemType !== 'paketan' && $this->isFoodCategory($data['category'])) {
+            $itemType = 'perporsi';
+        }
         $description = $this->cleanText($data['description'] ?? '', 500);
         $gradient = $data['gradient'] ?? '#D8B493,#A67C58';
         $photo = $request->file('photo');
@@ -367,7 +385,7 @@ class PosController extends Controller
                 'description' => $description,
                 'bundle_items' => ! empty($cleanBundles) ? json_encode($cleanBundles, JSON_UNESCAPED_UNICODE) : null,
                 'price_m' => (int) $data['price_m'],
-                'price_l' => (int) ($itemType === 'perporsi' ? $data['price_m'] : $data['price_l']),
+                'price_l' => (int) ($itemType === 'perporsi' ? $data['price_m'] : ($data['price_l'] ?? $data['price_m'])),
                 'stock' => $stock,
                 'max_stock' => $maxStock,
                 'emoji' => $itemType === 'paketan' ? 'PAKET' : 'KOPI',
@@ -416,8 +434,8 @@ class PosController extends Controller
             'bundle_items.*.qty' => ['required_with:bundle_items', 'integer', 'min:1', 'max:50'],
             'description' => ['nullable', 'string', 'max:500'],
             'price_m' => ['required', 'integer', 'min:0', 'max:10000000'],
-            'price_l' => ['required_unless:item_type,perporsi', 'nullable', 'integer', 'min:0', 'max:10000000'],
-            'stock' => ['required_if:item_type,perporsi', 'integer', 'min:0', 'max:100000'],
+            'price_l' => ['nullable', 'integer', 'min:0', 'max:10000000'],
+            'stock' => ['nullable', 'integer', 'min:0', 'max:100000'],
             'max_stock' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'gradient' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6},#[0-9A-Fa-f]{6}$/'],
             'photo' => self::PRODUCT_PHOTO_RULES,
@@ -429,6 +447,9 @@ class PosController extends Controller
         }
 
         $itemType = $data['item_type'] ?? ($product->item_type ?? 'satuan');
+        if ($itemType !== 'paketan' && $this->isFoodCategory($data['category'])) {
+            $itemType = 'perporsi';
+        }
         $this->assertUniqueMenuName($data['name'], $id);
         $cleanBundles = [];
         if ($itemType === 'paketan' && ! empty($data['bundle_items'])) {
@@ -452,21 +473,25 @@ class PosController extends Controller
                 'description' => $this->cleanText($data['description'] ?? '', 500),
                 'bundle_items' => $itemType === 'paketan' ? json_encode($cleanBundles, JSON_UNESCAPED_UNICODE) : null,
                 'price_m' => (int) $data['price_m'],
-                'price_l' => (int) ($itemType === 'perporsi' ? $data['price_m'] : $data['price_l']),
+                'price_l' => (int) ($itemType === 'perporsi' ? $data['price_m'] : ($data['price_l'] ?? $data['price_m'])),
                 'max_stock' => isset($data['max_stock']) ? max(1, (int) $data['max_stock']) : ($product->max_stock ?? 60),
                 'gradient' => $data['gradient'] ?? $product->gradient,
                 'updated_at' => now(),
             ]);
+            if ($itemType === 'perporsi') {
+                DB::table('recipes')->where('product_id', $id)->delete();
+            }
             if ($itemType === 'perporsi' && isset($data['stock'])) {
                 $previousStock = (int) DB::table('products')->where('id', $id)->lockForUpdate()->value('stock');
                 $newStock = (int) $data['stock'];
-                DB::table('products')->where('id', $id)->update(['stock' => $newStock]);
+                $newMax = max($newStock, (int) ($data['max_stock'] ?? $product->max_stock ?? 60), 1);
+                DB::table('products')->where('id', $id)->update(['stock' => $newStock, 'max_stock' => $newMax]);
                 if ($newStock !== $previousStock) {
                     DB::table('inventory_logs')->insert([
-                        'product_id' => $id, 'product_name' => $this->cleanName($data['name']),
+                        'product_id' => $id, 'product_name' => $this->cleanName($data['name']).' (pcs)',
                         'type' => $newStock > $previousStock ? 'in' : 'out',
                         'qty' => abs($newStock - $previousStock), 'stock_after' => $newStock,
-                        'note' => 'Atur jumlah stok per porsi', 'reference' => 'SET-PORSI',
+                        'note' => 'Atur jumlah stok makanan (pcs)', 'reference' => 'SET-PCS',
                         'actor_name' => $this->cleanText($request->user()?->name ?? 'Admin', 100),
                         'created_at' => now(), 'updated_at' => now(),
                     ]);
@@ -642,7 +667,10 @@ class PosController extends Controller
     {
 
         $rows = DB::table('recipes')->whereIn('product_id',
-            DB::table('products')->where('item_type', '!=', 'perporsi')->select('id')
+            DB::table('products')
+                ->where('item_type', '!=', 'perporsi')
+                ->whereNotIn('category', self::FOOD_CATEGORIES)
+                ->select('id')
         )->orderBy('product_id', 'asc')->get();
         $recipes = $rows->map(function ($row) {
             $decoded = json_decode($row->ingredients, true);
@@ -684,8 +712,8 @@ class PosController extends Controller
             return response()->json(['message' => 'Produk tidak ditemukan.'], 404);
         }
 
-        if (($product->item_type ?? 'satuan') === 'perporsi') {
-            throw ValidationException::withMessages(['product_id' => ['Menu per porsi tidak memakai bahan atau resep.']]);
+        if ($this->isPerPcsProduct($product)) {
+            throw ValidationException::withMessages(['product_id' => ['Menu makanan / per pcs tidak memakai bahan atau resep.']]);
         }
         $existingRecipe = DB::table('recipes')->where('product_id', $productId)->first();
         if ($existingRecipe && (int) ($data['recipe_id'] ?? 0) !== (int) $existingRecipe->id) {
@@ -732,8 +760,8 @@ class PosController extends Controller
 
         DB::transaction(function () use ($productId, $data, $cleanIngredients, $prepTime, $steps, $baristaNote) {
             $product = DB::table('products')->where('id', $productId)->lockForUpdate()->first();
-            if (! $product || $product->item_type === 'perporsi') {
-                throw ValidationException::withMessages(['product_id' => ['Menu per porsi tidak memakai bahan atau resep.']]);
+            if (! $product || $this->isPerPcsProduct($product)) {
+                throw ValidationException::withMessages(['product_id' => ['Menu makanan / per pcs tidak memakai bahan atau resep.']]);
             }
             $recipe = DB::table('recipes')->where('product_id', $productId)->first();
             if ($recipe && (int) ($data['recipe_id'] ?? 0) !== (int) $recipe->id) {
@@ -780,25 +808,39 @@ class PosController extends Controller
 
     public function restockProduct(Request $request, int $id)
     {
-
+        $mode = (string) $request->input('mode', 'add');
         $data = $request->validate([
-            'qty' => ['required', 'integer', 'min:1', 'max:50000'],
+            'qty' => ['required', 'integer', $mode === 'set' ? 'min:0' : 'min:1', 'max:50000'],
+            'mode' => ['nullable', 'string', 'in:add,set'],
             'note' => ['nullable', 'string', 'max:255'],
         ]);
 
         $qty = (int) $data['qty'];
-        $note = $this->cleanText($data['note'] ?? '', 255) ?: 'Restock barang masuk gudang';
+        $mode = $data['mode'] ?? 'add';
+        $note = $this->cleanText($data['note'] ?? '', 255) ?: ($mode === 'set' ? 'Atur stok penuh makanan (pcs)' : 'Tambah stok makanan (pcs)');
         $actorName = $this->cleanText($request->user()?->name ?? 'Admin', 100);
 
-        $result = DB::transaction(function () use ($id, $qty, $note, $actorName) {
+        $result = DB::transaction(function () use ($id, $qty, $mode, $note, $actorName) {
             $product = DB::table('products')->where('id', $id)->lockForUpdate()->first();
 
             if (! $product) {
                 return null;
             }
 
-            $newStock = (int) $product->stock + $qty;
-            $newMaxStock = max((int) ($product->max_stock ?? 60), $newStock);
+            $previousStock = (int) $product->stock;
+            if ($mode === 'set') {
+                $newStock = $qty;
+                $newMaxStock = max(1, $qty);
+                $logType = $newStock >= $previousStock ? 'in' : 'out';
+                $logQty = abs($newStock - $previousStock);
+                $reference = 'SET-PCS';
+            } else {
+                $newStock = $previousStock + $qty;
+                $newMaxStock = max((int) ($product->max_stock ?? 60), $newStock, 1);
+                $logType = 'in';
+                $logQty = $qty;
+                $reference = 'RESTOCK-PCS';
+            }
 
             DB::table('products')->where('id', $id)->update([
                 'stock' => $newStock,
@@ -806,20 +848,22 @@ class PosController extends Controller
                 'updated_at' => now(),
             ]);
 
-            DB::table('inventory_logs')->insert([
-                'product_id' => $id,
-                'product_name' => $product->name,
-                'type' => 'in',
-                'qty' => $qty,
-                'stock_after' => $newStock,
-                'note' => $note,
-                'reference' => 'RESTOCK',
-                'actor_name' => $actorName,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            if ($mode === 'add' || $newStock !== $previousStock) {
+                DB::table('inventory_logs')->insert([
+                    'product_id' => $id,
+                    'product_name' => "{$product->name} (pcs)",
+                    'type' => $logType,
+                    'qty' => $logQty,
+                    'stock_after' => $newStock,
+                    'note' => $note,
+                    'reference' => $reference,
+                    'actor_name' => $actorName,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            }
 
-            return $newStock;
+            return ['stock' => $newStock, 'name' => $product->name];
         });
 
         if ($result === null) {
@@ -828,8 +872,10 @@ class PosController extends Controller
 
         return response()->json([
             'success' => true,
-            'new_stock' => $result,
-            'message' => 'Stok berhasil ditambahkan.',
+            'new_stock' => $result['stock'],
+            'message' => $mode === 'set'
+                ? "Stok {$result['name']} diatur ke {$result['stock']} pcs (100%)."
+                : "Stok {$result['name']} (+{$qty} pcs) berhasil ditambahkan. Total sekarang {$result['stock']} pcs.",
         ]);
     }
 
@@ -1201,8 +1247,8 @@ class PosController extends Controller
                 ]);
                 if ($prod['item_type'] === 'perporsi') {
                     DB::table('inventory_logs')->insert([
-                        'product_id' => $prodId, 'product_name' => $prod['name'], 'type' => 'out',
-                        'qty' => $deductQty, 'stock_after' => $newStock, 'note' => 'Penjualan per porsi',
+                        'product_id' => $prodId, 'product_name' => $prod['name'].' (pcs)', 'type' => 'out',
+                        'qty' => $deductQty, 'stock_after' => $newStock, 'note' => 'Penjualan per pcs',
                         'reference' => $orderCode, 'actor_name' => $cashierName, 'created_at' => now(), 'updated_at' => now(),
                     ]);
                 }
@@ -1272,9 +1318,9 @@ class PosController extends Controller
                             'stock' => $restored, 'max_stock' => max($restored, (int) $stockProduct->max_stock), 'updated_at' => now(),
                         ]);
                         DB::table('inventory_logs')->insert([
-                            'product_id' => $stockProduct->id, 'product_name' => $stockProduct->name, 'type' => 'in',
+                            'product_id' => $stockProduct->id, 'product_name' => $stockProduct->name.' (pcs)', 'type' => 'in',
                             'qty' => (int) $movement['qty'], 'stock_after' => $restored,
-                            'note' => 'Void penjualan stok porsi', 'reference' => $order->code, 'actor_name' => $actorName,
+                            'note' => 'Void penjualan stok pcs', 'reference' => $order->code, 'actor_name' => $actorName,
                             'created_at' => now(), 'updated_at' => now(),
                         ]);
                     }

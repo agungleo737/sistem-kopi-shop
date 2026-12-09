@@ -80,6 +80,9 @@ class InventoryCalculator
 
         return collect($products)->map(function ($prod) use ($productsById, $recipesByProdId, $calcFromIngredientNeeds) {
             $itemType = $prod->item_type ?? 'satuan';
+            if ($itemType !== 'paketan' && in_array(mb_strtolower(trim((string) ($prod->category ?? ''))), ['snack', 'pastry', 'makanan', 'food'], true)) {
+                $itemType = 'perporsi';
+            }
             $bundleItems = [];
             if ($itemType === 'paketan' && ! empty($prod->bundle_items)) {
                 $decoded = json_decode($prod->bundle_items, true);
@@ -125,7 +128,8 @@ class InventoryCalculator
                     $compId = (int) ($bItem['product_id'] ?? 0);
                     $compQty = max(1, (int) ($bItem['qty'] ?? 1));
                     $component = $productsById->get($compId);
-                    if ($component && (($component->item_type ?? 'satuan') === 'perporsi' || ! isset($recipesByProdId[$compId]))) {
+                    $compIsFood = $component && in_array(mb_strtolower(trim((string) ($component->category ?? ''))), ['snack', 'pastry', 'makanan', 'food'], true);
+                    if ($component && (($component->item_type ?? 'satuan') === 'perporsi' || $compIsFood || ! isset($recipesByProdId[$compId]))) {
                         $portionItems[$compId] = [
                             'product_id' => $compId,
                             'qty' => ($portionItems[$compId]['qty'] ?? 0) + $compQty,
@@ -184,7 +188,7 @@ class InventoryCalculator
                         if ($available < $current['stock']) {
                             $current['stock'] = $available;
                             $current['max_stock'] = $maximum;
-                            $current['limiting_reason'] = "{$component->name} (sisa {$count} porsi)";
+                            $current['limiting_reason'] = "{$component->name} (sisa {$count} pcs)";
                         }
                         $current['stock_percent'] = min($current['stock_percent'], (int) round($count / $capacity * 100));
                         if ($size === 'M') {

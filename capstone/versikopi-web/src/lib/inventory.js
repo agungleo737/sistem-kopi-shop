@@ -147,7 +147,7 @@ export function calculateInventory(products, ingredients, cart = []) {
       is_locked_l: stockL < 1,
       is_locked: stockM < 1 && stockL < 1,
       is_warning: (stockM > 0 || stockL > 0) && pct <= 20,
-      limiting_reason: product.item_type === 'perporsi' ? 'Stok per porsi' : reason,
+      limiting_reason: product.item_type === 'perporsi' ? 'Stok per pcs' : reason,
     };
   });
   return { liveProducts, liveIngredients };

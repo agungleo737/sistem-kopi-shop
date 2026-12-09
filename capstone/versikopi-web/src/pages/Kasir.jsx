@@ -860,8 +860,8 @@ export default function Kasir() {
                               >
                                 <i className="pos-stock-ind" />
                                 {isLockedProduct
-                                  ? `Terkunci • 0 porsi (${stockPct}%)`
-                                  : `${remainingOrderable} porsi • ${stockPct}%`}
+                                  ? `Terkunci • 0 ${p.item_type === 'perporsi' ? 'pcs' : 'porsi'} (${stockPct}%)`
+                                  : `${remainingOrderable} ${p.item_type === 'perporsi' ? 'pcs' : 'porsi'} • ${stockPct}%`}
                               </span>
                             </div>
 
@@ -913,7 +913,7 @@ export default function Kasir() {
                             <div className="pos-meter-wrap">
                               <div className="pos-meter-labels">
                                 <span>
-                                  {p.item_type === 'perporsi' ? 'Stok per porsi' : p.limiting_reason
+                                  {p.item_type === 'perporsi' ? 'Stok per pcs' : p.limiting_reason
                                     ? `Bahan: ${p.limiting_reason}`
                                     : 'Stok bahan baku'}
                                 </span>
@@ -936,7 +936,7 @@ export default function Kasir() {
                                   {p.item_type === 'paketan'
                                     ? 'Harga Paket'
                                     : isFoodProduct(p) || p.item_type === 'perporsi'
-                                    ? 'Harga Porsi'
+                                    ? 'Harga per Pcs'
                                     : 'Regular (M)'}
                                 </small>
                                 <strong>Rp {Number(p.price_m).toLocaleString('id-ID')}</strong>
@@ -950,7 +950,7 @@ export default function Kasir() {
                                 disabled={isButtonLocked}
                                 title={
                                   isLockedProduct
-                                    ? p.item_type === 'perporsi' ? 'Stok porsi habis' : 'Stok tidak cukup untuk 1 porsi pada ukuran yang tersedia'
+                                    ? p.item_type === 'perporsi' ? 'Stok pcs habis' : 'Stok tidak cukup untuk 1 porsi pada ukuran yang tersedia'
                                     : `Tambah ${p.name}`
                                 }
                                 aria-label={`Tambah ${p.name}`}
@@ -1045,7 +1045,7 @@ export default function Kasir() {
                                 item.note || null,
                               ]
                                 .filter(Boolean)
-                                .join(' • ') || (item.item_type === 'perporsi' ? 'Per Porsi' : isFoodProduct(item) ? 'Makanan' : 'Paket')}
+                                .join(' • ') || (item.item_type === 'perporsi' ? 'Per Pcs' : isFoodProduct(item) ? 'Makanan' : 'Paket')}
                             </div>
                             <div className="ci-bottom">
                               <span className="ci-price">
@@ -1635,6 +1635,8 @@ export default function Kasir() {
                 <p>
                   {selectedProductHasSugar
                     ? 'Sesuaikan ukuran, tingkat kemanisan, dan catatan khusus'
+                    : selectedLiveProduct.item_type === 'perporsi'
+                    ? 'Sesuaikan jumlah pcs dan catatan khusus pesanan'
                     : 'Sesuaikan porsi dan catatan khusus pesanan'}
                 </p>
               </div>
@@ -1662,8 +1664,18 @@ export default function Kasir() {
                   <h4 className="pm-title">{selectedLiveProduct.name}</h4>
                   <p className="pm-desc">{selectedLiveProduct.description}</p>
                   <div className="pm-stock-info">
-                    {selectedProductHasSize ? `Stok ukuran ${selectedSize}` : 'Stok porsi'}: <strong>{getOrderableForProduct(selectedLiveProduct, selectedSize)} porsi ({selectedLiveProduct.stock_percent ?? 100}%)</strong> •
-                    Dapat dipesan maks. <strong>{selectedProductMaxAdd} porsi</strong> lagi
+                    {selectedProductHasSize
+                      ? `Stok ukuran ${selectedSize}`
+                      : selectedLiveProduct.item_type === 'perporsi'
+                      ? 'Stok tersedia'
+                      : 'Stok porsi'}:{' '}
+                    <strong>
+                      {getOrderableForProduct(selectedLiveProduct, selectedSize)}{' '}
+                      {selectedLiveProduct.item_type === 'perporsi' ? 'pcs' : 'porsi'} ({selectedLiveProduct.stock_percent ?? 100}%)
+                    </strong> • Dapat dipesan maks.{' '}
+                    <strong>
+                      {selectedProductMaxAdd} {selectedLiveProduct.item_type === 'perporsi' ? 'pcs' : 'porsi'}
+                    </strong> lagi
                   </div>
                 </div>
               </div>
@@ -1722,7 +1734,7 @@ export default function Kasir() {
               ) : (
                 <div className="option-group">
                   <div className="option-label">
-                    {selectedLiveProduct.item_type === 'paketan' ? 'Harga Paket' : 'Harga Porsi'}
+                    {selectedLiveProduct.item_type === 'paketan' ? 'Harga Paket' : 'Harga per Pcs'}
                   </div>
                   <div className="pm-price" style={{ marginTop: 0 }}>
                     Rp {Number(selectedLiveProduct.price_m).toLocaleString('id-ID')}
