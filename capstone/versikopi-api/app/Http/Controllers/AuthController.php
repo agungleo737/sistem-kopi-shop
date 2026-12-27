@@ -3,13 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Notifications\PasswordResetCode;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Throwable;
 
 class AuthController extends Controller
 {
@@ -28,7 +30,7 @@ class AuthController extends Controller
             $seconds = RateLimiter::availableIn($throttleKey);
 
             return response()->json([
-                'message' => "Terlalu banyak percobaan login. Silakan coba lagi dalam {$seconds} detik.",
+                'message' => "Terlalu banyak percobaan masuk. Coba lagi dalam {$seconds} detik.",
             ], 429);
         }
 
@@ -37,7 +39,7 @@ class AuthController extends Controller
         if (! $user || ! Hash::check($data['password'], $user->password)) {
             RateLimiter::hit($throttleKey, 60);
 
-            return response()->json(['message' => 'Email atau password salah.'], 422);
+            return response()->json(['message' => 'Email atau kata sandi salah.'], 422);
         }
 
         if ($user->role !== $data['role']) {
@@ -84,7 +86,7 @@ class AuthController extends Controller
     {
         $request->user()?->currentAccessToken()?->delete();
 
-        return response()->json(['message' => 'Logout berhasil.']);
+        return response()->json(['message' => 'Anda telah keluar.']);
     }
 
     // daftar akun
@@ -114,7 +116,7 @@ class AuthController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => "Akun {$user->name} berhasil ditambahkan.",
+            'message' => "Akun {$user->name} ditambahkan.",
             'user' => $user->only(['id', 'name', 'email', 'role', 'created_at']),
         ], 201);
     }
@@ -135,7 +137,7 @@ class AuthController extends Controller
         ]);
 
         if ($user->role === 'admin' && $data['role'] !== 'admin' && User::where('role', 'admin')->count() <= 1) {
-            return response()->json(['message' => 'Minimal harus tersisa 1 akun admin.'], 422);
+            return response()->json(['message' => 'Harus ada setidaknya satu akun admin.'], 422);
         }
 
         $user->name = trim(strip_tags($data['name']));
@@ -149,13 +151,13 @@ class AuthController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => "Akun {$user->name} berhasil diperbarui.",
+            'message' => "Akun {$user->name} diperbarui.",
             'user' => $user->only(['id', 'name', 'email', 'role', 'created_at']),
         ]);
     }
 
     // minta kode reset password
-    public function forgotPassword(Request $request)
+    public function forgotPassword(Request $request): JsonResponse
     {
         $data = $request->validate([
             'email' => ['required', 'string', 'email', 'max:190'],
@@ -168,34 +170,38 @@ class AuthController extends Controller
             $seconds = RateLimiter::availableIn($throttleKey);
 
             return response()->json([
-                'message' => "Terlalu banyak permintaan reset. Coba lagi dalam {$seconds} detik.",
+                'message' => "Terlalu banyak permintaan kode. Coba lagi dalam {$seconds} detik.",
             ], 429);
         }
 
         RateLimiter::hit($throttleKey, 60);
 
-        $user = User::where('email', $email)->first();
-        $devCode = null;
+        $unavailable = ['message' => 'Layanan email belum tersedia. Coba lagi nanti atau hubungi admin.'];
+        if (! PasswordResetCode::canDeliver((string) config('mail.default'))) {
+            return response()->json($unavailable, 503);
+        }
 
+        $user = User::where('email', $email)->first();
         if ($user) {
             $code = (string) random_int(100000, 999999);
+            $hash = Hash::make($code);
             DB::table('password_reset_tokens')->updateOrInsert(
                 ['email' => $email],
-                [
-                    'token' => Hash::make($code),
-                    'created_at' => now(),
-                ]
+                ['token' => $hash, 'created_at' => now()]
             );
-            Log::info("Kode reset password Versi Kopi untuk {$email}: {$code} (berlaku 10 menit)");
-            if (config('app.debug')) {
-                $devCode = $code;
+
+            try {
+                $user->notify(new PasswordResetCode($code));
+            } catch (Throwable) {
+                DB::table('password_reset_tokens')->where(['email' => $email, 'token' => $hash])->delete();
+
+                return response()->json($unavailable, 503);
             }
         }
 
         return response()->json([
             'success' => true,
-            'message' => 'Jika email terdaftar, kode reset 6 digit telah dibuat (berlaku 10 menit).',
-            'dev_code' => $devCode,
+            'message' => 'Jika email terdaftar, periksa kotak masuk atau folder spam. Kode pemulihan enam digit berlaku selama 10 menit.',
         ]);
     }
 
@@ -215,7 +221,7 @@ class AuthController extends Controller
             $seconds = RateLimiter::availableIn($throttleKey);
 
             return response()->json([
-                'message' => "Terlalu banyak percobaan kode reset. Coba lagi dalam {$seconds} detik.",
+                'message' => "Terlalu banyak percobaan kode pemulihan. Coba lagi dalam {$seconds} detik.",
             ], 429);
         }
 
@@ -229,7 +235,7 @@ class AuthController extends Controller
             RateLimiter::hit($throttleKey, 60);
 
             return response()->json([
-                'message' => 'Kode reset tidak valid atau sudah kedaluwarsa.',
+                'message' => 'Kode pemulihan tidak valid atau sudah kedaluwarsa.',
             ], 422);
         }
 
@@ -247,7 +253,7 @@ class AuthController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Password berhasil diperbarui. Silakan login dengan password baru.',
+            'message' => 'Kata sandi diperbarui. Masuk dengan kata sandi baru.',
         ]);
     }
 
@@ -264,7 +270,7 @@ class AuthController extends Controller
         }
 
         if ($user->role === 'admin' && User::where('role', 'admin')->count() <= 1) {
-            return response()->json(['message' => 'Minimal harus tersisa 1 akun admin.'], 422);
+            return response()->json(['message' => 'Harus ada setidaknya satu akun admin.'], 422);
         }
 
         $user->tokens()->delete();
@@ -272,7 +278,7 @@ class AuthController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Akun berhasil dihapus.',
+            'message' => 'Akun dihapus.',
         ]);
     }
 }

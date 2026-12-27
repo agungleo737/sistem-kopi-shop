@@ -7,7 +7,10 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test --test-isolation=none src/lib/*.test.js",
+    "test:ui": "node tests/login.mjs && node tests/admin.mjs && node tests/kasir.mjs && node tests/resize.mjs",
+    "test:layout": "node tests/screen.cjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",

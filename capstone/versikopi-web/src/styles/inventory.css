@@ -1,0 +1,425 @@
+/* Resep dan panduan barista */
+.recipe-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 24px;
+  align-items: start;
+}
+.recipe-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition:
+    transform 0.25s var(--ease),
+    box-shadow 0.25s var(--ease);
+}
+.recipe-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+.recipe-empty-card {
+  background: #fdfbf8;
+  border-style: dashed;
+}
+.recipe-card-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.recipe-card-head .thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  color: #fffaf3;
+  flex: none;
+}
+.recipe-head-info {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+.recipe-head-info h3 {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--coffee-900);
+  margin-top: 2px;
+}
+.recipe-time-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--coffee-600);
+  background: rgba(194, 139, 92, 0.14);
+  padding: 5px 11px;
+  border-radius: 999px;
+  max-width: 100%;
+}
+.recipe-card-body {
+  padding: 20px 24px;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.recipe-card-empty {
+  padding: 28px 24px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.recipe-ing-table-wrap {
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  min-width: 0;
+  overflow-x: auto;
+  background: #fcfaf7;
+}
+.recipe-ing-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  min-width: 17rem;
+}
+.recipe-ing-table th {
+  text-align: left;
+  padding: 10px 14px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+  background: #f6f0e8;
+  border-bottom: 1px solid var(--line);
+}
+.recipe-ing-table td {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-soft);
+}
+.recipe-ing-table tr:last-child td {
+  border-bottom: 0;
+}
+.recipe-ing-table td strong {
+  color: var(--coffee-900);
+}
+.recipe-steps-box {
+  background: #fcfaf7;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 14px 16px;
+}
+.recipe-box-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--caramel);
+  margin-bottom: 6px;
+}
+.recipe-steps-box p {
+  font-size: 12px;
+  color: var(--ink-soft);
+  line-height: 1.65;
+  white-space: pre-line;
+}
+.recipe-note-box {
+  font-size: 11.5px;
+  color: var(--coffee-700);
+  background: rgba(194, 139, 92, 0.1);
+  border-radius: 11px;
+  padding: 10px 14px;
+  line-height: 1.5;
+}
+.recipe-card-foot {
+  padding: 15px 24px;
+  border-top: 1px solid var(--line);
+  background: #fdfbf8;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  flex-wrap: wrap;
+}
+.recipe-editor-section {
+  margin-top: 22px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.recipe-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.recipe-ing-rows {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.bundle-editor-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px 44px;
+  gap: 10px;
+  align-items: center;
+}
+.recipe-ing-header-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) repeat(3, minmax(0, 0.8fr)) 44px;
+  gap: 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+  padding: 0 4px;
+}
+.recipe-ing-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) repeat(3, minmax(0, 0.8fr)) 44px;
+  gap: 10px;
+  align-items: center;
+}
+.role-card:disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.recent-order .ro-time {
+  flex: 1 1 auto;
+}
+
+/* Peringatan stok bahan */
+.stock-alert-panel {
+  background: #fdfaf5;
+  border: 1.5px solid rgba(194, 139, 92, 0.32);
+  border-radius: var(--radius);
+  padding: 20px 24px;
+  margin-bottom: 24px;
+  box-shadow: var(--shadow-sm);
+  display: grid;
+  gap: 16px;
+}
+.stock-alert-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.stock-alert-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: var(--amber-soft);
+  color: var(--amber);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.stock-alert-head strong {
+  display: block;
+  font-size: 14px;
+  color: var(--coffee-900);
+}
+.stock-alert-head p {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.stock-alert-groups {
+  display: grid;
+  gap: 12px;
+}
+.stock-alert-group {
+  padding: 12px 15px;
+  border-radius: 13px;
+  background: #fff;
+  border: 1px solid var(--line);
+}
+.stock-alert-group.locked {
+  background: #fdf5f4;
+  border-color: rgba(189, 83, 72, 0.24);
+}
+.stock-alert-group.warning {
+  background: #fdf9f1;
+  border-color: rgba(196, 138, 69, 0.25);
+}
+.stock-alert-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--coffee-700);
+  margin-bottom: 8px;
+}
+.stock-alert-group.locked .stock-alert-label {
+  color: var(--red);
+}
+.stock-alert-group.warning .stock-alert-label {
+  color: var(--amber);
+}
+.stock-alert-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.stock-alert-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  background: #f8f2ea;
+  color: var(--ink-soft);
+  border: 1px solid var(--line-strong);
+}
+.stock-alert-pill.is-locked {
+  background: var(--red-soft);
+  color: var(--red);
+  border-color: rgba(189, 83, 72, 0.22);
+}
+.stock-alert-pill.is-warning {
+  background: var(--amber-soft);
+  color: var(--coffee-800);
+  border-color: rgba(196, 138, 69, 0.24);
+}
+
+/* Status ketersediaan produk */
+.stock-status-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.stock-status-tag.locked {
+  background: var(--red-soft);
+  color: var(--red);
+}
+.stock-status-tag.warning {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+.add-btn.is-locked-btn {
+  background: #e6ddd4 !important;
+  color: #8c7b70 !important;
+  cursor: not-allowed !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+.bundle-items-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.bundle-item-chip {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: #fff;
+  border: 1px solid var(--line-strong);
+  color: var(--coffee-800);
+}
+.ci-type-badge {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(194, 139, 92, 0.16);
+  color: var(--coffee-700);
+}
+.pm-stock-info {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--coffee-700);
+  background: rgba(194, 139, 92, 0.11);
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+.promo-card.promo-inactive {
+  opacity: 0.68;
+  background: #f8f4ef;
+}
+.promo-stamp.off {
+  background: rgba(124, 108, 96, 0.15);
+  color: var(--muted);
+}
+.promo-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line-strong);
+}
+.ing-stock-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 242px), 1fr));
+  gap: 14px;
+}
+.ing-meter-card {
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: #fcfaf7;
+  border: 1px solid var(--line-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ing-meter-card.is-warning {
+  border-color: rgba(196, 138, 69, 0.4);
+  background: #fdfaf3;
+}
+.ing-meter-card.is-locked {
+  border-color: rgba(189, 83, 72, 0.35);
+  background: #fdf6f5;
+}
+.ing-meter-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ing-meter-top strong {
+  font-size: 13px;
+  color: var(--coffee-900);
+}
+.ing-meter-values {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.ing-meter-values small {
+  color: var(--muted);
+}
+.stock-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr));
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+.ing-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: #ece3d8;
+  overflow: hidden;
+}
+.ing-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--green);
+  transition: width 0.3s var(--ease);
+}
+.ing-progress-fill.warning {
+  background: var(--amber);
+}
+.ing-progress-fill.locked {
+  background: var(--red);
+}

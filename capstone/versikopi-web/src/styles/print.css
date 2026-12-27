@@ -1,0 +1,44 @@
+/* Cetak struk */
+@media print {
+  body.printing {
+    background: #fff;
+  }
+  body.printing .login-screen,
+  body.printing .app,
+  body.printing .toast-root {
+    display: none !important;
+  }
+  body.printing .modal-backdrop {
+    position: static;
+    inset: auto;
+    padding: 0;
+    background: #fff;
+    backdrop-filter: none;
+    display: block;
+    overflow: visible;
+    animation: none;
+  }
+  body.printing .modal-sheet {
+    width: 100%;
+    max-width: 100%;
+    max-height: none;
+    border: 0;
+    box-shadow: none;
+    border-radius: 0;
+    background: #fff;
+    animation: none;
+  }
+  body.printing .modal-head,
+  body.printing .modal-actions,
+  body.printing .no-print {
+    display: none !important;
+  }
+  body.printing .modal-body {
+    overflow: visible;
+    padding: 0;
+  }
+  body.printing .receipt {
+    max-width: 80mm;
+    font-size: 11px;
+  }
+}

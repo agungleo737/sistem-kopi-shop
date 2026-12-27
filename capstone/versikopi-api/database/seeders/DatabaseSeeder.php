@@ -16,12 +16,12 @@ class DatabaseSeeder extends Seeder
         $adminPassword = (string) config('pos.initial_admin.password', '');
 
         if (($adminEmail === '') !== ($adminPassword === '')) {
-            throw new \InvalidArgumentException('Set both VERSIKOPI_ADMIN_EMAIL and VERSIKOPI_ADMIN_PASSWORD to provision the initial admin.');
+            throw new \InvalidArgumentException('Lengkapi email dan kata sandi admin awal di berkas .env.');
         }
 
         if ($adminEmail !== '') {
             if (! filter_var($adminEmail, FILTER_VALIDATE_EMAIL) || strlen($adminPassword) < 12) {
-                throw new \InvalidArgumentException('The initial admin email must be valid and the password must contain at least 12 characters.');
+                throw new \InvalidArgumentException('Masukkan email yang valid dan kata sandi admin minimal 12 karakter.');
             }
 
             User::firstOrCreate(
@@ -34,20 +34,11 @@ class DatabaseSeeder extends Seeder
             );
         }
 
-        // pengaturan toko resmi versi kopi
-        $settings = [
-            'store_name' => 'VERSI KOPI',
-            'tagline' => 'Bukan mood booster, ini mood reset',
-            'address' => 'Jl. Inpres XI No.34, RT.005/RW.008, Larangan Utara, Kec. Larangan, Kota Tangerang, Banten',
-            'phone' => '089612993256',
+        $settings = OfficialCatalogSeeder::STORE_SETTINGS + [
             'tax_percent' => '0',
             'service_percent' => '0',
-            'receipt_footer' => 'Terima kasih telah berkunjung ke Versi Kopi (@Versi_Kopi)',
-            'custom_note' => 'Buka Setiap Hari 13.00 - 23.15 WIB | @Versi_Kopi',
-            'qris_merchant' => 'Versi Kopi',
             'auto_print' => '1',
             'notification_sound' => '1',
-
         ];
         foreach ($settings as $key => $value) {
             DB::table('settings')->insertOrIgnore([

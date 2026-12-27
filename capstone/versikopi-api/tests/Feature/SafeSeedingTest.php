@@ -19,6 +19,8 @@ class SafeSeedingTest extends TestCase
         $this->seed(DatabaseSeeder::class);
 
         $this->assertDatabaseCount('users', 0);
+        $this->assertDatabaseHas('settings', ['key' => 'store_name', 'value' => 'Versi Kopi']);
+        $this->assertDatabaseHas('settings', ['key' => 'catalog_version', 'value' => 'versikopi-official-v2']);
         $this->assertDatabaseCount('products', 27);
         $this->assertDatabaseCount('recipes', 16);
         $this->assertDatabaseCount('ingredients_stock', 10);

@@ -7,6 +7,16 @@ use Illuminate\Support\Facades\DB;
 
 class OfficialCatalogSeeder extends Seeder
 {
+    public const STORE_SETTINGS = [
+        'store_name' => 'Versi Kopi',
+        'tagline' => '',
+        'address' => 'Jl. Inpres XI No.34, RT.005/RW.008, Larangan Utara, Kec. Larangan, Kota Tangerang, Banten',
+        'phone' => '089612993256',
+        'receipt_footer' => 'Terima kasih telah berkunjung ke Versi Kopi.',
+        'custom_note' => 'Buka setiap hari pukul 13.00 sampai 23.15 WIB.',
+        'qris_merchant' => 'Versi Kopi',
+    ];
+
     public function run(): void
     {
         if (DB::table('products')->exists() || DB::table('ingredients_stock')->exists()) {
@@ -18,19 +28,10 @@ class OfficialCatalogSeeder extends Seeder
 
     private function seedFreshCatalog(): void
     {
-        $officialSettings = [
-            'store_name' => 'VERSI KOPI',
-            'tagline' => 'Bukan mood booster, ini mood reset',
-            'address' => 'Jl. Inpres XI No.34, RT.005/RW.008, Larangan Utara, Kec. Larangan, Kota Tangerang, Banten',
-            'phone' => '089612993256',
-            'receipt_footer' => 'Terima kasih telah berkunjung ke Versi Kopi (@Versi_Kopi)',
-            'custom_note' => 'Buka Setiap Hari 13.00 - 23.15 WIB | @Versi_Kopi',
-            'qris_merchant' => 'Versi Kopi',
-            'catalog_version' => 'versikopi-official-v2',
-        ];
-        foreach ($officialSettings as $k => $v) {
+        $settings = self::STORE_SETTINGS + ['catalog_version' => 'versikopi-official-v2'];
+        foreach ($settings as $key => $value) {
             DB::table('settings')->insertOrIgnore([
-                'key' => $k, 'value' => $v, 'updated_at' => now(), 'created_at' => now(),
+                'key' => $key, 'value' => $value, 'updated_at' => now(), 'created_at' => now(),
             ]);
         }
 
@@ -60,7 +61,7 @@ class OfficialCatalogSeeder extends Seeder
             [
                 'name' => 'Kopi Susu Versi (Aren Smooth)',
                 'category' => 'Signature',
-                'description' => 'Signature blend, creamy & balanced dengan gula aren lembut.',
+                'description' => 'Espresso, susu segar, dan gula aren.',
                 'price_m' => 15000,
                 'price_l' => 18000,
                 'gradient' => '#D8B493,#A67C58',
@@ -73,12 +74,12 @@ class OfficialCatalogSeeder extends Seeder
                     ['name' => 'Es Batu Kristal', 'amount_m' => '90', 'amount_l' => '120', 'unit' => 'gr'],
                 ],
                 'steps' => "1. Tuang sirup gula aren di dasar cup.\n2. Masukkan es batu dan susu segar dingin.\n3. Tuang shot espresso di bagian atas.",
-                'note' => 'Aduk sebelum diminum untuk rasa manis legit yang merata.',
+                'note' => 'Aduk agar gula aren tercampur rata.',
             ],
             [
                 'name' => 'Kopi Susu Temu (Aren Temu)',
                 'category' => 'Signature',
-                'description' => 'Earthy taste, unique & fresh perpaduan espresso dan rempah gula aren.',
+                'description' => 'Espresso dengan susu dan gula aren beraroma rempah.',
                 'price_m' => 14000,
                 'price_l' => 17000,
                 'gradient' => '#C4A484,#8A684C',
@@ -91,12 +92,12 @@ class OfficialCatalogSeeder extends Seeder
                     ['name' => 'Es Batu Kristal', 'amount_m' => '90', 'amount_l' => '120', 'unit' => 'gr'],
                 ],
                 'steps' => "1. Siapkan sirup gula aren khas Temu di dasar cup.\n2. Tambahkan es batu dan susu segar.\n3. Tuang espresso segar.",
-                'note' => 'Karakter rasa unik dan segar khas Versi Kopi.',
+                'note' => 'Aroma gula aren dan rempah.',
             ],
             [
                 'name' => 'Kopi Susu Java Latte',
                 'category' => 'Coffee',
-                'description' => 'Stronger taste, smoother — rasa kopi yang pas bikin hari lebih berasa.',
+                'description' => 'Kopi susu dengan rasa espresso yang lebih kuat.',
                 'price_m' => 12000,
                 'price_l' => 15000,
                 'gradient' => '#D2B49C,#98765C',
@@ -109,12 +110,12 @@ class OfficialCatalogSeeder extends Seeder
                     ['name' => 'Es Batu Kristal', 'amount_m' => '90', 'amount_l' => '120', 'unit' => 'gr'],
                 ],
                 'steps' => "1. Campurkan espresso dengan simple syrup.\n2. Masukkan es batu dan susu segar hingga penuh.",
-                'note' => 'Body kopi lebih kuat dengan tekstur akhir yang halus.',
+                'note' => 'Rasa kopi kuat dengan tekstur lembut.',
             ],
             [
                 'name' => 'Kopi Susu Hazelnut',
                 'category' => 'Coffee',
-                'description' => 'Sweet, nutty, classic — kopi susu lembut dengan aroma kacang hazelnut.',
+                'description' => 'Kopi susu dengan aroma hazelnut.',
                 'price_m' => 16000,
                 'price_l' => 19000,
                 'gradient' => '#DFC39D,#A88558',
@@ -127,12 +128,12 @@ class OfficialCatalogSeeder extends Seeder
                     ['name' => 'Es Batu Kristal', 'amount_m' => '90', 'amount_l' => '120', 'unit' => 'gr'],
                 ],
                 'steps' => "1. Tuang sirup hazelnut ke dalam cup.\n2. Tambahkan es batu dan susu segar.\n3. Tuang shot espresso di atasnya.",
-                'note' => 'Aroma nutty hazelnut keluar kuat saat disajikan dingin.',
+                'note' => 'Aroma hazelnut lebih terasa saat dingin.',
             ],
             [
                 'name' => 'Kopi Susu Butterscotch',
                 'category' => 'Coffee',
-                'description' => 'Rich, buttery, smooth — kopi susu dengan sensasi butterscotch legit.',
+                'description' => 'Kopi susu dengan sirup butterscotch.',
                 'price_m' => 16000,
                 'price_l' => 19000,
                 'gradient' => '#E4BE8E,#B8864B',
@@ -145,12 +146,12 @@ class OfficialCatalogSeeder extends Seeder
                     ['name' => 'Es Batu Kristal', 'amount_m' => '90', 'amount_l' => '120', 'unit' => 'gr'],
                 ],
                 'steps' => "1. Beri drizzle saus butterscotch di dinding cup.\n2. Tuang es batu dan susu segar.\n3. Tambahkan espresso di atasnya.",
-                'note' => 'Rasa buttery dan manis lembut.',
+                'note' => 'Rasa manis dengan aroma mentega.',
             ],
             [
                 'name' => 'Kopi Caramel',
                 'category' => 'Coffee',
-                'description' => 'Sweet & bold — kombinasi espresso pekat, susu segar, dan saus karamel.',
+                'description' => 'Espresso, susu segar, dan karamel.',
                 'price_m' => 16000,
                 'price_l' => 19000,
                 'gradient' => '#D8B493,#A67C58',
@@ -163,12 +164,12 @@ class OfficialCatalogSeeder extends Seeder
                     ['name' => 'Es Batu Kristal', 'amount_m' => '90', 'amount_l' => '120', 'unit' => 'gr'],
                 ],
                 'steps' => "1. Tuang sirup karamel pada dasar dan dinding cup.\n2. Masukkan es batu dan susu segar.\n3. Tuang shot espresso.",
-                'note' => 'Manis karamel berpadu dengan karakter espresso yang bold.',
+                'note' => 'Rasa karamel manis dengan espresso yang kuat.',
             ],
             [
                 'name' => 'Versinya Salted Caramel',
                 'category' => 'Signature',
-                'description' => 'Perpaduan espresso, susu creamy, dan saus salted caramel gurih manis.',
+                'description' => 'Kopi susu dengan karamel asin.',
                 'price_m' => 16000,
                 'price_l' => 19000,
                 'gradient' => '#D2B49C,#98765C',
@@ -181,12 +182,12 @@ class OfficialCatalogSeeder extends Seeder
                     ['name' => 'Es Batu Kristal', 'amount_m' => '90', 'amount_l' => '120', 'unit' => 'gr'],
                 ],
                 'steps' => "1. Campurkan salted caramel di dasar cup.\n2. Masukkan es batu, susu segar, dan espresso di bagian atas.",
-                'note' => 'Sentuhan gurih garam laut menyeimbangkan manis karamel.',
+                'note' => 'Rasa asin menyeimbangkan manisnya karamel.',
             ],
             [
                 'name' => 'Americano',
                 'category' => 'Coffee',
-                'description' => 'Simple but never boring — ekstrak espresso segar dengan air mineral dingin.',
+                'description' => 'Espresso dengan air mineral dan es.',
                 'price_m' => 12000,
                 'price_l' => 15000,
                 'gradient' => '#B8967A,#7B5B43',
@@ -198,12 +199,12 @@ class OfficialCatalogSeeder extends Seeder
                     ['name' => 'Es Batu Kristal', 'amount_m' => '80', 'amount_l' => '110', 'unit' => 'gr'],
                 ],
                 'steps' => "1. Tuang air mineral dingin dan es batu ke dalam cup.\n2. Ekstrak espresso segar di atasnya.",
-                'note' => 'Segar, ringan, dan menonjolkan karakter asli biji kopi.',
+                'note' => 'Rasa ringan dengan aroma kopi.',
             ],
             [
                 'name' => 'Versi Ramu',
                 'category' => 'Signature',
-                'description' => 'Americano fruity segar dengan perpaduan sirup anggur hijau, apel & madu.',
+                'description' => 'Americano dengan rasa anggur hijau, apel, dan madu.',
                 'price_m' => 15000,
                 'price_l' => 18000,
                 'gradient' => '#B7C6A5,#7A9068',
@@ -216,12 +217,12 @@ class OfficialCatalogSeeder extends Seeder
                     ['name' => 'Es Batu Kristal', 'amount_m' => '90', 'amount_l' => '120', 'unit' => 'gr'],
                 ],
                 'steps' => "1. Tuang sirup anggur hijau & apel di dasar cup.\n2. Masukkan es batu dan air mineral.\n3. Tuang espresso secara perlahan agar terbentuk gradasi layer.",
-                'note' => 'Menu signature baru dengan sensasi fruity menyegarkan.',
+                'note' => 'Aroma buah terasa pada Americano.',
             ],
             [
                 'name' => 'Versi Rindu',
                 'category' => 'Signature',
-                'description' => 'Creamy, gurihnya ada — racikan kopi susu spesial yang bikin kangen.',
+                'description' => 'Kopi susu dengan rasa gurih dan tekstur lembut.',
                 'price_m' => 15000,
                 'price_l' => 18000,
                 'gradient' => '#DFC39D,#A88558',
@@ -234,12 +235,12 @@ class OfficialCatalogSeeder extends Seeder
                     ['name' => 'Es Batu Kristal', 'amount_m' => '90', 'amount_l' => '120', 'unit' => 'gr'],
                 ],
                 'steps' => "1. Racik susu segar dengan sirup gurih creamy.\n2. Tambahkan es batu dan tuang shot espresso di atasnya.",
-                'note' => 'Tekstur lebih creamy dan gurih dibanding kopi susu biasa.',
+                'note' => 'Tekstur lebih kental dan gurih daripada kopi susu biasa.',
             ],
             [
                 'name' => 'Matcha Coffee',
                 'category' => 'Signature',
-                'description' => 'Layer Matcha Jepang lembut di atas berpadu dengan Americano di bawah.',
+                'description' => 'Matcha dengan lapisan Americano.',
                 'price_m' => 16000,
                 'price_l' => 19000,
                 'gradient' => '#B7C6A5,#7A9068',
@@ -252,14 +253,14 @@ class OfficialCatalogSeeder extends Seeder
                     ['name' => 'Es Batu Kristal', 'amount_m' => '90', 'amount_l' => '120', 'unit' => 'gr'],
                 ],
                 'steps' => "1. Siapkan base espresso dan es batu di bagian bawah cup.\n2. Whisk matcha bersama susu segar lalu tuang perlahan di bagian atas.",
-                'note' => 'Tampilan dua layer hijau matcha di atas dan cokelat kopi di bawah.',
+                'note' => 'Lapisan matcha di atas kopi.',
             ],
 
             // Non-Coffee
             [
                 'name' => 'Green Tea Latte (Matcha Latte)',
                 'category' => 'Non-Coffee',
-                'description' => 'Smooth, earthy, mellow — matcha asli dengan rasa lembut & creamy.',
+                'description' => 'Matcha dengan susu segar.',
                 'price_m' => 15000,
                 'price_l' => 18000,
                 'gradient' => '#B7C6A5,#7A9068',
@@ -272,12 +273,12 @@ class OfficialCatalogSeeder extends Seeder
                     ['name' => 'Es Batu Kristal', 'amount_m' => '90', 'amount_l' => '120', 'unit' => 'gr'],
                 ],
                 'steps' => "1. Larutkan bubuk matcha dengan air hangat menggunakan chasen.\n2. Tuang es batu, simple syrup, dan susu segar ke dalam cup.\n3. Tuang matcha di bagian atas.",
-                'note' => 'Warna hijau alami dengan tekstur susu yang lembut.',
+                'note' => 'Warna hijau dengan tekstur susu yang lembut.',
             ],
             [
                 'name' => 'Lychee Tea',
                 'category' => 'Non-Coffee',
-                'description' => 'Segar, manis, ringan — seduhan teh pilihan dengan aroma buah leci.',
+                'description' => 'Teh dingin dengan rasa leci.',
                 'price_m' => 15000,
                 'price_l' => 18000,
                 'gradient' => '#E2A3A3,#B46A74',
@@ -289,12 +290,12 @@ class OfficialCatalogSeeder extends Seeder
                     ['name' => 'Es Batu Kristal', 'amount_m' => '90', 'amount_l' => '120', 'unit' => 'gr'],
                 ],
                 'steps' => "1. Campurkan teh hitam dingin dengan sirup leci.\n2. Masukkan es batu kristal dan aduk rata.",
-                'note' => 'Manis segar dan ringan.',
+                'note' => 'Rasa manis dan ringan.',
             ],
             [
                 'name' => 'Lemon Tea',
                 'category' => 'Non-Coffee',
-                'description' => 'Fresh, asamnya pas — teh dingin segar dengan perasan lemon.',
+                'description' => 'Teh dingin dengan rasa lemon.',
                 'price_m' => 8000,
                 'price_l' => 11000,
                 'gradient' => '#E5C585,#B38E46',
@@ -306,12 +307,12 @@ class OfficialCatalogSeeder extends Seeder
                     ['name' => 'Es Batu Kristal', 'amount_m' => '90', 'amount_l' => '120', 'unit' => 'gr'],
                 ],
                 'steps' => "1. Tuang teh hitam dan konsentrat lemon segar.\n2. Tambahkan es batu kristal hingga penuh.",
-                'note' => 'Sangat menyegarkan dan cocok dipadukan dengan paket hemat.',
+                'note' => 'Teh lemon dapat disajikan bersama paket hemat.',
             ],
             [
                 'name' => 'Thai Tea',
                 'category' => 'Non-Coffee',
-                'description' => 'Creamy, wangi, nagih — racikan teh Thailand autentik dengan susu.',
+                'description' => 'Teh Thailand dengan susu.',
                 'price_m' => 15000,
                 'price_l' => 18000,
                 'gradient' => '#E4BE8E,#B8864B',
@@ -324,12 +325,12 @@ class OfficialCatalogSeeder extends Seeder
                     ['name' => 'Es Batu Kristal', 'amount_m' => '90', 'amount_l' => '120', 'unit' => 'gr'],
                 ],
                 'steps' => "1. Campurkan seduhan teh pekat dengan susu dan simple syrup.\n2. Tuang ke dalam cup berisi es batu.",
-                'note' => 'Wangi rempah teh yang khas dan creamy.',
+                'note' => 'Aroma rempah dan susu.',
             ],
             [
                 'name' => 'Ice Black Tea',
                 'category' => 'Non-Coffee',
-                'description' => 'Classic, timeless — teh hitam pilihan dengan rasa yang menyegarkan.',
+                'description' => 'Teh hitam dengan es.',
                 'price_m' => 5000,
                 'price_l' => 8000,
                 'gradient' => '#C89D94,#8D625A',
@@ -341,7 +342,7 @@ class OfficialCatalogSeeder extends Seeder
                     ['name' => 'Es Batu Kristal', 'amount_m' => '90', 'amount_l' => '120', 'unit' => 'gr'],
                 ],
                 'steps' => "1. Siapkan es batu kristal di dalam cup.\n2. Tuang seduhan teh hitam segar dan simple syrup.",
-                'note' => 'Minuman teh klasik paling hemat dan menyegarkan.',
+                'note' => 'Teh hitam dingin.',
             ],
 
             // Snack (dijual per pcs tanpa resep)
@@ -349,7 +350,7 @@ class OfficialCatalogSeeder extends Seeder
                 'name' => 'Cireng Isi Ayam (5 pcs)',
                 'category' => 'Snack',
                 'item_type' => 'perporsi',
-                'description' => '5 pcs cireng renyah isi ayam suwir gurih lengkap dengan saus sambal.',
+                'description' => 'Lima cireng isi ayam suwir dengan saus sambal.',
                 'price_m' => 10000,
                 'price_l' => 10000,
                 'gradient' => '#E4BE8E,#B8864B',
@@ -359,7 +360,7 @@ class OfficialCatalogSeeder extends Seeder
                 'name' => 'Dimsum Keju (4 pcs)',
                 'category' => 'Snack',
                 'item_type' => 'perporsi',
-                'description' => '4 pcs kudapan goreng renyah dengan isian keju lumer melimpah & saus.',
+                'description' => 'Empat dimsum isi keju dengan saus.',
                 'price_m' => 13000,
                 'price_l' => 13000,
                 'gradient' => '#E5C585,#B38E46',
@@ -369,7 +370,7 @@ class OfficialCatalogSeeder extends Seeder
                 'name' => 'French Fries (Kentang Kecil)',
                 'category' => 'Snack',
                 'item_type' => 'perporsi',
-                'description' => 'Kentang goreng potong kecil (shoestring) renyah bertabur bumbu gurih.',
+                'description' => 'Kentang goreng potongan kecil.',
                 'price_m' => 8000,
                 'price_l' => 8000,
                 'gradient' => '#E5C585,#B38E46',
@@ -379,7 +380,7 @@ class OfficialCatalogSeeder extends Seeder
                 'name' => 'Kentang Potong Gede (Crinkle Cut)',
                 'category' => 'Snack',
                 'item_type' => 'perporsi',
-                'description' => 'Kentang goreng potongan besar bergelombang (crinkle cut) garing di luar.',
+                'description' => 'Kentang goreng potongan tebal bergelombang.',
                 'price_m' => 10000,
                 'price_l' => 10000,
                 'gradient' => '#E4BE8E,#B8864B',
@@ -389,7 +390,7 @@ class OfficialCatalogSeeder extends Seeder
                 'name' => 'Burger',
                 'category' => 'Snack',
                 'item_type' => 'perporsi',
-                'description' => 'Roti bun lembut dengan patty krispi, selada segar, timun, dan saus spesial.',
+                'description' => 'Burger dengan selada, timun, dan saus.',
                 'price_m' => 10000,
                 'price_l' => 10000,
                 'gradient' => '#D8B493,#A67C58',
@@ -410,7 +411,7 @@ class OfficialCatalogSeeder extends Seeder
                 'price_l' => $itemType === 'perporsi' ? $m['price_m'] : $m['price_l'],
                 'stock' => 60,
                 'max_stock' => 60,
-                'emoji' => $m['category'] === 'Snack' ? 'SNACK' : 'KOPI',
+                'emoji' => '',
                 'gradient' => $m['gradient'],
                 'image_url' => $m['image_url'],
                 'active' => 1,
@@ -444,7 +445,7 @@ class OfficialCatalogSeeder extends Seeder
         $paketanMenus = [
             [
                 'name' => 'Paket Hemat Burger + French Fries',
-                'description' => 'Burger + Fried French lengkap dengan saus sambal & keju.',
+                'description' => 'Burger dan kentang goreng dengan saus sambal dan keju.',
                 'price_m' => 15000,
                 'price_l' => 18000,
                 'gradient' => '#D8B493,#A67C58',
@@ -456,7 +457,7 @@ class OfficialCatalogSeeder extends Seeder
             ],
             [
                 'name' => 'Paket Hemat Ice Black Tea',
-                'description' => '1 Burger + 1 French Fries + 1 Cup Ice Black Tea segar.',
+                'description' => 'Burger, kentang goreng, dan es teh hitam.',
                 'price_m' => 20000,
                 'price_l' => 23000,
                 'gradient' => '#C89D94,#8D625A',
@@ -469,7 +470,7 @@ class OfficialCatalogSeeder extends Seeder
             ],
             [
                 'name' => 'Paket Hemat Lemon Tea',
-                'description' => '1 Burger + 1 French Fries + 1 Cup Lemon Tea segar.',
+                'description' => 'Burger, kentang goreng, dan teh lemon.',
                 'price_m' => 23000,
                 'price_l' => 26000,
                 'gradient' => '#E5C585,#B38E46',
@@ -482,7 +483,7 @@ class OfficialCatalogSeeder extends Seeder
             ],
             [
                 'name' => 'Paket Hemat Kopi Java',
-                'description' => '1 Burger + 1 French Fries + 1 Cup Kopi Susu Java Latte.',
+                'description' => 'Burger, kentang goreng, dan Kopi Susu Java Latte.',
                 'price_m' => 27000,
                 'price_l' => 30000,
                 'gradient' => '#C4A484,#8A684C',
@@ -495,7 +496,7 @@ class OfficialCatalogSeeder extends Seeder
             ],
             [
                 'name' => 'Bundling Kentang + Kopi Temu',
-                'description' => '1 porsi French Fries + 1 Cup Kopi Susu Temu (Aren Temu).',
+                'description' => 'Kentang goreng dan Kopi Susu Temu.',
                 'price_m' => 22000,
                 'price_l' => 25000,
                 'gradient' => '#D2B49C,#98765C',
@@ -507,7 +508,7 @@ class OfficialCatalogSeeder extends Seeder
             ],
             [
                 'name' => 'Versinya Teman Dirumah Berlima (Java Latte 5)',
-                'description' => 'Bundling hemat 5 Cup Kopi Susu Java Latte untuk dinikmati bersama.',
+                'description' => 'Lima gelas Kopi Susu Java Latte.',
                 'price_m' => 60000,
                 'price_l' => 72000,
                 'gradient' => '#D8B493,#A67C58',
@@ -529,7 +530,7 @@ class OfficialCatalogSeeder extends Seeder
                 'price_l' => $b['price_l'],
                 'stock' => 30,
                 'max_stock' => 30,
-                'emoji' => 'PAKET',
+                'emoji' => '',
                 'gradient' => $b['gradient'],
                 'image_url' => $b['image_url'],
                 'active' => 1,

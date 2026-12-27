@@ -1,31 +1,3 @@
-// katalog foto produk hasil crop bersih
-export const PRODUCT_IMAGES_CATALOG = [
-  { label: 'Kopi Susu Versi (Aren Smooth)', url: '/products/kopi-susu-versi.jpg' },
-  { label: 'Kopi Susu Temu (Aren Temu)', url: '/products/aren-temu.jpg' },
-  { label: 'Kopi Susu Java Latte', url: '/products/java-latte.jpg' },
-  { label: 'Kopi Susu Hazelnut', url: '/products/kopi-hazelnut.jpg' },
-  { label: 'Kopi Susu Butterscotch', url: '/products/kopi-butterscotch.jpg' },
-  { label: 'Kopi Caramel', url: '/products/kopi-caramel.jpg' },
-  { label: 'Versinya Salted Caramel', url: '/products/salted-caramel.jpg' },
-  { label: 'Americano', url: '/products/americano.jpg' },
-  { label: 'Versi Ramu (Fruity Americano)', url: '/products/versi-ramu.jpg' },
-  { label: 'Versi Rindu', url: '/products/versi-rindu.jpg' },
-  { label: 'Matcha Coffee', url: '/products/matcha-coffee.jpg' },
-  { label: 'Green Tea Latte (Matcha Latte)', url: '/products/green-tea-latte.jpg' },
-  { label: 'Ice Black Tea / Lemon Tea / Lychee Tea', url: '/products/ice-black-tea.jpg' },
-  { label: 'Cireng Isi Ayam (5 pcs)', url: '/products/cireng-ayam.jpg' },
-  { label: 'Dimsum Keju (4 pcs)', url: '/products/dimsum-keju.jpg' },
-  { label: 'French Fries (Kentang Kecil)', url: '/products/french-fries.jpg' },
-  { label: 'Kentang Potong Gede (Crinkle Cut)', url: '/products/kentang-crinkle.jpg' },
-  { label: 'Burger', url: '/products/burger.jpg' },
-  { label: 'Paket Hemat Burger + French Fries', url: '/products/paket-burger-kentang.jpg' },
-  { label: 'Paket Hemat Lemon Tea / Ice Black Tea', url: '/products/paket-hemat-tea.jpg' },
-  { label: 'Paket Hemat Kopi Java', url: '/products/paket-hemat-kopi-java.jpg' },
-  { label: 'Bundling 5 Cup Kopi Java Latte', url: '/products/java-latte-5cup.jpg' },
-  { label: 'Bundling Kentang + Kopi Temu', url: '/products/paket-kentang-kopi-temu.jpg' },
-];
-
-// cari foto produk berdasarkan url atau nama menu
 export function getProductImage(product) {
   if (!product) return null;
   if (product.image_url && String(product.image_url).trim() !== '') {

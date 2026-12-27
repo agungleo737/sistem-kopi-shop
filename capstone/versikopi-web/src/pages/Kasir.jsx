@@ -1,4 +1,6 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Notice from '../components/Notice.jsx';
+import PromoPanel from '../components/PromoPanel.jsx';
 import { useAuth } from '../context/useAuth';
 import api from '../lib/api';
 import {
@@ -17,11 +19,16 @@ import {
   ProductIllustration,
 } from '../components/Icons';
 import { getProductImage } from '../lib/productImages';
-import { getStoreLogo } from '../lib/branding';
+import { getStoreLogo, getStoreName } from '../lib/branding';
 import receiptLogo from '../assets/hitamputih.png';
 import { getMenuCategories } from '../lib/menuCategories';
-import { productHasSize } from '../lib/productHasSize.js';
-import { calculateInventory, getOrderableForProduct as getOrderable, normalizeQuantity } from '../lib/inventory.js';
+import { menuOffer, productHasSize, productHasSugar } from '../lib/productHasSize.js';
+import { apiErrorMessage, calculateInventory, ingredientAmount, normalizeQuantity } from '../lib/inventory.js';
+import { calculateCheckout, cartAdditionLimit, cartQuantityLimits, receiptCharges, refreshCartItems, validCashPayment } from '../lib/cashier.js';
+import { paymentLabel } from '../lib/orders.js';
+import { loadPosData } from '../lib/posData.js';
+import { watchDrawer } from '../lib/drawers.js';
+import { formatStoreTime } from '../lib/storeTime.js';
 import QuantityInput from '../components/QuantityInput.jsx';
 
 const SUGAR_LEVELS = [
@@ -29,41 +36,14 @@ const SUGAR_LEVELS = [
   { value: '75%', name: 'Less' },
   { value: '50%', name: 'Half' },
   { value: '25%', name: 'Light' },
-  { value: '0%', name: 'Tanpa Gula' },
+  { value: '0%', name: 'Tanpa gula' },
 ];
 
-const FOOD_CATEGORIES = ['snack', 'pastry', 'makanan', 'food'];
-const FOOD_KEYWORDS = ['burger', 'kentang', 'fries', 'cireng', 'dimsum', 'roti', 'croissant', 'snack', 'pastry'];
-const DRINK_KEYWORDS = ['kopi', 'coffee', 'latte', 'americano', 'matcha', 'tea', 'teh', 'versi', 'caramel', 'hazelnut', 'butterscotch'];
+const getOrderableForProduct = (product, size = 'M') =>
+  Number(size === 'L' ? product?.stock_l : product?.stock_m) || 0;
 
-// cek apakah produk termasuk makanan (tanpa opsi gula dan tanpa medium/large)
-const isFoodProduct = (prod) => {
-  if (!prod) return false;
-  const cat = (prod.category || '').trim().toLowerCase();
-  if (FOOD_CATEGORIES.includes(cat)) return true;
-  if (prod.item_type === 'paketan') return false;
-  const name = (prod.name || '').toLowerCase();
-  return FOOD_KEYWORDS.some((kw) => name.includes(kw)) && !DRINK_KEYWORDS.some((kw) => name.includes(kw));
-};
-
-// cek apakah produk memakai opsi gula (minuman atau paket berisi minuman)
-const productHasSugar = (prod) => {
-  if (!prod || prod.item_type === 'perporsi' || isFoodProduct(prod)) return false;
-
-  if (prod.item_type === 'paketan') {
-    const bundles = Array.isArray(prod.bundle_items) ? prod.bundle_items : [];
-    if (bundles.length > 0) {
-      return bundles.some((b) => {
-        const bName = (b.name || '').toLowerCase();
-        return DRINK_KEYWORDS.some((kw) => bName.includes(kw));
-      });
-    }
-    const pName = (prod.name || '').toLowerCase();
-    return DRINK_KEYWORDS.some((kw) => pName.includes(kw));
-  }
-
-  return true;
-};
+const applicableSizes = (product) => productHasSize(product) ? ['M', 'L'] : ['M'];
+const availableSizes = (product) => applicableSizes(product).filter((size) => getOrderableForProduct(product, size) > 0);
 
 const parseOrderItems = (rawItems) => {
   if (Array.isArray(rawItems)) return rawItems;
@@ -84,6 +64,9 @@ export default function Kasir() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
 
+  useEffect(() => watchDrawer('sidebar', setSidebarOpen), []);
+  useEffect(() => watchDrawer('cart', setCartOpen), []);
+
   const [products, setProducts] = useState([]);
   const [ingredients, setIngredients] = useState([]);
   const [recipes, setRecipes] = useState([]);
@@ -91,6 +74,9 @@ export default function Kasir() {
   const [orders, setOrders] = useState([]);
   const [settings, setSettings] = useState({});
   const [loading, setLoading] = useState(true);
+  const [loadErrors, setLoadErrors] = useState([]);
+  const [checkoutReady, setCheckoutReady] = useState(false);
+  const requestId = useRef(0);
   const [notice, setNotice] = useState(null);
   const [showAlertDetails, setShowAlertDetails] = useState(false);
 
@@ -102,21 +88,6 @@ export default function Kasir() {
   // filter riwayat pesanan
   const [historySearch, setHistorySearch] = useState('');
   const [historyMethod, setHistoryMethod] = useState('all');
-
-  // filter promo
-  const [promoSearch, setPromoSearch] = useState('');
-  const [promoFilterType, setPromoFilterType] = useState('all');
-
-  // form promo toko
-  const [isPromoModalOpen, setIsPromoModalOpen] = useState(false);
-  const [editingPromoId, setEditingPromoId] = useState(null);
-  const [promoFormCode, setPromoFormCode] = useState('');
-  const [promoFormType, setPromoFormType] = useState('percent');
-  const [promoFormValue, setPromoFormValue] = useState('15');
-  const [promoFormMinSubtotal, setPromoFormMinSubtotal] = useState('40000');
-  const [promoFormMaxDiscount, setPromoFormMaxDiscount] = useState('15000');
-  const [promoFormActive, setPromoFormActive] = useState(true);
-  const [savingPromo, setSavingPromo] = useState(false);
 
   // filter resep
   const [recipeSearch, setRecipeSearch] = useState('');
@@ -137,52 +108,56 @@ export default function Kasir() {
   const [cashReceived, setCashReceived] = useState('');
   const [promoCodeInput, setPromoCodeInput] = useState('');
   const [promoError, setPromoError] = useState('');
-  const [appliedPromo, setAppliedPromo] = useState(null);
+  const [selectedPromoCode, setSelectedPromoCode] = useState(null);
   const [successOrder, setSuccessOrder] = useState(null);
   const [selectedReceipt, setSelectedReceipt] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
 
-  const showNotice = (text, type = 'success') => {
-    setNotice({ text, type });
-    setTimeout(() => {
-      setNotice((prev) => (prev?.text === text ? null : prev));
-    }, 3500);
-  };
+  const showNotice = (text, type = 'success') => setNotice({ text, type });
 
-  const refreshData = async () => {
-    try {
-      const [resProd, resIng, resRec, resPromo, resSet, resOrd] = await Promise.all([
-        api.get('/products').then((r) => r.data).catch(() => []),
-        api.get('/ingredients').then((r) => r.data).catch(() => ({ ingredients: [] })),
-        api.get('/recipes').then((r) => r.data).catch(() => ({ recipes: [] })),
-        api.get('/promos?all=1').then((r) => r.data).catch(() => []),
-        api.get('/settings').then((r) => r.data).catch(() => ({})),
-        api.get('/orders').then((r) => r.data).catch(() => ({ orders: [] })),
-      ]);
-      setProducts(Array.isArray(resProd) ? resProd : []);
-      setIngredients(Array.isArray(resIng?.ingredients) ? resIng.ingredients : []);
-      setRecipes(Array.isArray(resRec?.recipes) ? resRec.recipes : []);
-      setPromos(Array.isArray(resPromo) ? resPromo : []);
-      setSettings(resSet || {});
-      setOrders(resOrd.orders || []);
-    } finally {
-      setLoading(false);
+  const refreshData = useCallback(async () => {
+    const request = ++requestId.current;
+    const data = await loadPosData(api);
+    if (request !== requestId.current) return;
+    if (data.products) {
+      setProducts(data.products);
+      setCart((items) => refreshCartItems(items, data.products));
     }
+    if (data.ingredients) setIngredients(data.ingredients);
+    if (data.recipes) setRecipes(data.recipes);
+    if (data.promos) {
+      setPromos(data.promos);
+      setSelectedPromoCode((code) => data.promos.some((promo) => promo.active && promo.code === code) ? code : null);
+    }
+    if (data.settings) setSettings(data.settings);
+    if (data.orders) setOrders(data.orders);
+    setLoadErrors(data.errors);
+    setCheckoutReady(Boolean(data.products && data.ingredients && data.settings));
+    setLoading(false);
+  }, []);
+
+  const reloadData = () => {
+    setLoading(true);
+    return refreshData();
   };
 
   useEffect(() => {
-    refreshData();
-  }, []);
+    let mounted = true;
+    queueMicrotask(() => {
+      if (mounted) refreshData();
+    });
+    return () => {
+      mounted = false;
+      requestId.current += 1;
+    };
+  }, [refreshData]);
 
   // Semua ukuran dan paket memakai stok bahan bersama, tanpa cadangan porsi.
   const { liveProducts, liveIngredients } = useMemo(
     () => calculateInventory(products, ingredients, cart),
     [products, ingredients, cart]
   );
-  const getOrderableForProduct = (prod, size = 'M') => getOrderable(prod, liveIngredients, size, liveProducts);
-  const applicableSizes = (prod) => productHasSize(prod, isFoodProduct(prod)) ? ['M', 'L'] : ['M'];
-  const availableSizes = (prod) => applicableSizes(prod).filter((size) => getOrderableForProduct(prod, size) > 0);
 
   // pisah menu satuan dan paketan
   const satuanProducts = liveProducts.filter((p) => p.item_type !== 'paketan');
@@ -212,6 +187,7 @@ export default function Kasir() {
       p.name.toLowerCase().includes(q) ||
       (p.description || '').toLowerCase().includes(q) ||
       (p.category || '').toLowerCase().includes(q) ||
+      p.recipe_summary?.some((row) => (row.name || '').toLowerCase().includes(q)) ||
       matchBundle;
     return matchCat && matchSearch;
   });
@@ -226,14 +202,6 @@ export default function Kasir() {
     const matchCashier = (o.cashier_name || '').toLowerCase().includes(q);
     const matchItem = orderItems.some((it) => (it.name || '').toLowerCase().includes(q));
     return matchMethod && (matchCode || matchCashier || matchItem);
-  });
-
-  // filter promo
-  const filteredPromos = promos.filter((p) => {
-    const matchType = promoFilterType === 'all' || p.type === promoFilterType;
-    const q = promoSearch.trim().toLowerCase();
-    const matchSearch = !q || (p.code || '').toLowerCase().includes(q);
-    return matchType && matchSearch;
   });
 
   // filter resep
@@ -264,32 +232,32 @@ export default function Kasir() {
 
     setSelectedProduct(prod);
     setSelectedSize(size);
-    setSelectedSugar(productHasSugar(prod) ? '100%' : null);
+    setSelectedSugar(productHasSugar(prod, liveProducts) ? '100%' : null);
     setProductQty(1);
     setProductNote('');
   };
 
   const addToCartFromModal = () => {
     if (!selectedProduct) return;
-    const liveProd = liveProducts.find((p) => p.id === selectedProduct.id) || selectedProduct;
+    const liveProd = liveProducts.find((p) => p.id === selectedProduct.id);
     const availableToAdd = getOrderableForProduct(liveProd, selectedSize);
     if (availableToAdd <= 0) {
       setSelectedProduct(null);
       return;
     }
 
-    const hasSugar = productHasSugar(selectedProduct);
+    const hasSugar = productHasSugar(liveProd, liveProducts);
     const finalSugar = hasSugar ? (selectedSugar || '100%') : null;
     const cleanNote = productNote.replace(/<\/?[^>]+(>|$)/g, '').trim();
-    const unitPrice = selectedSize === 'M' ? Number(selectedProduct.price_m) : Number(selectedProduct.price_l);
+    const unitPrice = Number(selectedSize === 'M' ? liveProd.price_m : liveProd.price_l);
     const cartItemId = `${selectedProduct.id}-${selectedSize}-${finalSugar || 'none'}-${cleanNote}`;
     const existingIndex = cart.findIndex((item) => item.cartItemId === cartItemId);
-    const limit = Math.min(availableToAdd, 500 - (existingIndex > -1 ? cart[existingIndex].qty : 0));
+    const limit = cartAdditionLimit(cart, cartItemId, availableToAdd);
     const qtyToAdd = normalizeQuantity(productQty, limit);
     if (qtyToAdd < 1) return;
     if (existingIndex > -1) {
       const updated = [...cart];
-      updated[existingIndex].qty += qtyToAdd;
+      updated[existingIndex] = { ...updated[existingIndex], qty: updated[existingIndex].qty + qtyToAdd };
       setCart(updated);
     } else {
       setCart([
@@ -314,47 +282,40 @@ export default function Kasir() {
     setSelectedProduct(null);
   };
 
-  const getCartQtyLimit = (item, currentCart = cart) => {
-    // Reclaim THIS row before computing a desired total, not just an increment.
-    const inventory = calculateInventory(products, ingredients, currentCart.filter((row) => row.cartItemId !== item.cartItemId));
-    const product = inventory.liveProducts.find((row) => row.id === item.id);
-    return Math.min(500, getOrderable(product, inventory.liveIngredients, item.size, inventory.liveProducts));
+  const qtyLimits = useMemo(() => cartQuantityLimits(cart, products, ingredients), [cart, products, ingredients]);
+  const insufficientStock = cart.some((item) => item.qty > qtyLimits.get(item.cartItemId));
+  const checkoutDisabled = loading || !checkoutReady || insufficientStock;
+
+  const { subtotal, appliedPromo, discount, taxPercent, servicePercent, tax, service, total } = calculateCheckout(
+    cart, settings, promos.find((promo) => promo.code === selectedPromoCode)
+  );
+  const paymentReady = paymentMethod !== 'cash' || validCashPayment(cashReceived, total);
+
+  const clearCart = () => {
+    setCart([]);
+    setSelectedPromoCode(null);
+    setPromoError('');
+    setPromoCodeInput('');
+    setCashReceived('');
   };
 
   const setCartQty = (cartItemId, desired, delta = null) => {
-    setCart((prev) => {
-      const targetItem = prev.find((i) => i.cartItemId === cartItemId);
-      if (!targetItem) return prev;
-      if (delta === -1 && targetItem.qty <= 1) {
-        return prev.filter((item) => item.cartItemId !== cartItemId);
-      }
-      const next = normalizeQuantity(delta === null ? desired : targetItem.qty + delta, getCartQtyLimit(targetItem, prev));
-      return prev.flatMap((item) => item.cartItemId !== cartItemId ? [item] : next > 0 ? [{ ...item, qty: next }] : []);
-    });
+    const target = cart.find((item) => item.cartItemId === cartItemId);
+    if (!target) return;
+    const next = delta === -1 && target.qty <= 1 ? 0
+      : normalizeQuantity(delta === null ? desired : target.qty + delta, qtyLimits.get(cartItemId));
+    const updated = cart.flatMap((item) => item.cartItemId !== cartItemId ? [item] : next > 0 ? [{ ...item, qty: next }] : []);
+    if (!updated.length) {
+      clearCart();
+      return;
+    }
+    if (appliedPromo && !calculateCheckout(updated, settings, appliedPromo).appliedPromo) {
+      setSelectedPromoCode(null);
+      setPromoError('Promo dilepas karena subtotal di bawah minimum belanja.');
+    }
+    setCart(updated);
   };
   const updateCartQty = (cartItemId, delta) => setCartQty(cartItemId, null, delta);
-
-  const subtotal = cart.reduce((acc, item) => acc + item.unit_price * item.qty, 0);
-
-  let discount = 0;
-  if (appliedPromo && subtotal >= Number(appliedPromo.min_subtotal || 0)) {
-    if (appliedPromo.type === 'percent') {
-      discount = Math.round((subtotal * Number(appliedPromo.value)) / 100);
-      if (Number(appliedPromo.max_discount) > 0 && discount > Number(appliedPromo.max_discount)) {
-        discount = Number(appliedPromo.max_discount);
-      }
-    } else {
-      discount = Number(appliedPromo.value);
-    }
-    discount = Math.min(discount, subtotal);
-  }
-
-  const taxPercent = Number(settings.tax_percent || 0);
-  const servicePercent = Number(settings.service_percent || 0);
-  const taxable = Math.max(0, subtotal - discount);
-  const tax = Math.round((taxable * taxPercent) / 100);
-  const service = Math.round((taxable * servicePercent) / 100);
-  const total = Math.max(0, taxable + tax + service);
 
   const handleApplyPromo = (directCode = null) => {
     setPromoError('');
@@ -369,101 +330,16 @@ export default function Kasir() {
       setPromoError(`Min. belanja Rp ${Number(promo.min_subtotal).toLocaleString('id-ID')}`);
       return;
     }
-    setAppliedPromo(promo);
+    setSelectedPromoCode(promo.code);
     setPromoCodeInput('');
   };
 
-  // kelola promo toko
-  const openAddPromoModal = () => {
-    setEditingPromoId(null);
-    setPromoFormCode('');
-    setPromoFormType('percent');
-    setPromoFormValue('15');
-    setPromoFormMinSubtotal('40000');
-    setPromoFormMaxDiscount('15000');
-    setPromoFormActive(true);
-    setIsPromoModalOpen(true);
-  };
-
-  const openEditPromoModal = (promo) => {
-    setEditingPromoId(promo.id);
-    setPromoFormCode(promo.code);
-    setPromoFormType(promo.type || 'percent');
-    setPromoFormValue(String(promo.value ?? 0));
-    setPromoFormMinSubtotal(String(promo.min_subtotal ?? 0));
-    setPromoFormMaxDiscount(String(promo.max_discount ?? 0));
-    setPromoFormActive(Boolean(promo.active));
-    setIsPromoModalOpen(true);
-  };
-
-  const handleSavePromo = async (e) => {
-    e.preventDefault();
-    if (!promoFormCode.trim()) return;
-    setSavingPromo(true);
-    const payload = {
-      code: promoFormCode.trim().toUpperCase(),
-      type: promoFormType,
-      value: Number(promoFormValue || 0),
-      min_subtotal: Number(promoFormMinSubtotal || 0),
-      max_discount: promoFormType === 'percent' ? Number(promoFormMaxDiscount || 0) : 0,
-      active: promoFormActive,
-    };
-
-    try {
-      if (editingPromoId) {
-        const { data } = await api.put(`/promos/${editingPromoId}`, payload);
-        showNotice(data.message || 'Promo toko berhasil diperbarui.');
-      } else {
-        const { data } = await api.post('/promos', payload);
-        showNotice(data.message || 'Promo toko baru berhasil ditambahkan.');
-      }
-      setIsPromoModalOpen(false);
-      refreshData();
-    } catch (err) {
-      const msg =
-        err.response?.data?.message ||
-        Object.values(err.response?.data?.errors || {})[0]?.[0] ||
-        'Gagal menyimpan promo toko.';
-      showNotice(msg, 'error');
-    } finally {
-      setSavingPromo(false);
-    }
-  };
-
-  const handleTogglePromoActive = async (promo) => {
-    try {
-      await api.put(`/promos/${promo.id}`, {
-        code: promo.code,
-        type: promo.type,
-        value: Number(promo.value),
-        min_subtotal: Number(promo.min_subtotal),
-        max_discount: Number(promo.max_discount || 0),
-        active: !promo.active,
-      });
-      showNotice(`Promo ${promo.code} ${!promo.active ? 'diaktifkan' : 'dinonaktifkan'}.`);
-      refreshData();
-    } catch {
-      showNotice('Gagal mengubah status promo.', 'error');
-    }
-  };
-
-  const handleDeletePromo = async (promo) => {
-    if (!window.confirm(`Hapus kode promo "${promo.code}" secara permanen?`)) return;
-    try {
-      await api.delete(`/promos/${promo.id}`);
-      showNotice(`Promo ${promo.code} berhasil dihapus.`);
-      refreshData();
-    } catch {
-      showNotice('Gagal menghapus promo.', 'error');
-    }
-  };
-
   const handleProcessOrder = async () => {
-    if (cart.length === 0) return;
+    if (cart.length === 0 || isSubmitting || checkoutDisabled) return;
     setCheckoutError('');
 
-    if (paymentMethod === 'cash' && Number(cashReceived) < total) {
-      setCheckoutError('Nominal uang tunai yang diterima kurang dari total pembayaran.');
+    if (!paymentReady) {
+      setCheckoutError('Periksa nominal uang tunai yang diterima.');
       return;
     }
 
@@ -473,12 +349,13 @@ export default function Kasir() {
         items: cart.map((c) => ({
           id: c.id,
           qty: c.qty,
-          size: productHasSize(c, isFoodProduct(c)) ? c.size : 'M',
-          sugar: productHasSugar(c) ? c.sugar : null,
+          size: productHasSize(c) ? c.size : 'M',
+          sugar: productHasSugar(c, liveProducts) ? c.sugar : null,
           note: c.note,
         })),
         promo_code: appliedPromo ? appliedPromo.code : null,
         payment_method: paymentMethod,
+        expected_total: total,
         cash_received: paymentMethod === 'cash' ? Number(cashReceived) : total,
       };
 
@@ -497,50 +374,51 @@ export default function Kasir() {
           payment_method: paymentMethod,
           cash_received: data.cash_received ?? (paymentMethod === 'cash' ? Number(cashReceived) : total),
           change_amount: data.change_amount ?? (paymentMethod === 'cash' ? Number(cashReceived) - total : 0),
-          created_at: new Date().toISOString(),
+          created_at: data.created_at || new Date().toISOString(),
         };
         setSuccessOrder(finishedOrder);
-        setCart([]);
-        setAppliedPromo(null);
-        setCashReceived('');
+        clearCart();
         setIsCheckoutOpen(false);
-        refreshData();
+        reloadData();
       }
     } catch (err) {
-      const msg =
-        err.response?.data?.message ||
-        Object.values(err.response?.data?.errors || {})[0]?.[0] ||
-        'Gagal memproses transaksi. Silakan coba lagi.';
-      setCheckoutError(msg);
+      setCheckoutError(apiErrorMessage(err, 'Gagal memproses transaksi. Silakan coba lagi.'));
+      if (err.response?.data?.errors?.expected_total) setCashReceived('');
+      if (err.response?.status === 422) reloadData();
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const activeReceipt = successOrder || selectedReceipt;
+  useEffect(() => {
+    if (!activeReceipt) return;
+    document.body.classList.add('printing');
+    return () => document.body.classList.remove('printing');
+  }, [activeReceipt]);
+
   const activeReceiptItems = activeReceipt ? parseOrderItems(activeReceipt.items) : [];
   const selectedLiveProduct = selectedProduct
-    ? liveProducts.find((p) => p.id === selectedProduct.id) || selectedProduct
+    ? liveProducts.find((p) => p.id === selectedProduct.id)
     : null;
   const selectedProductRecipe = selectedLiveProduct && selectedLiveProduct.item_type !== 'perporsi'
     ? recipes.find((r) => Number(r.product_id) === Number(selectedLiveProduct.id))
     : null;
   const getModalMaxAdd = (product, size) => {
     if (!product) return 0;
-    const sugar = productHasSugar(product) ? (selectedSugar || '100%') : 'none';
+    const sugar = productHasSugar(product, liveProducts) ? (selectedSugar || '100%') : 'none';
     const note = productNote.replace(/<\/?[^>]+(>|$)/g, '').trim();
-    const existing = cart.find((item) => item.cartItemId === `${product.id}-${size}-${sugar}-${note}`);
-    return Math.min(getOrderableForProduct(product, size), 500 - (existing?.qty || 0));
+    const cartItemId = `${product.id}-${size}-${sugar}-${note}`;
+    return cartAdditionLimit(cart, cartItemId, getOrderableForProduct(product, size));
   };
   const selectedProductMaxAdd = getModalMaxAdd(selectedLiveProduct, selectedSize);
   const selectedQuantity = normalizeQuantity(productQty, selectedProductMaxAdd);
 
-  const selectedProductHasSugar = productHasSugar(selectedLiveProduct);
-  const selectedProductIsFood = isFoodProduct(selectedLiveProduct);
-  const selectedProductHasSize = productHasSize(selectedLiveProduct, selectedProductIsFood);
+  const selectedProductHasSugar = productHasSugar(selectedLiveProduct, liveProducts);
+  const selectedProductHasSize = productHasSize(selectedLiveProduct);
   const totalCartItems = cart.reduce((a, b) => a + b.qty, 0);
 
-  return (
+  return (<>
     <div className="app">
       {/* scrim sidebar mobile */}
       <div
@@ -549,14 +427,14 @@ export default function Kasir() {
       />
 
       {/* sidebar kasir */}
-      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
+      <aside id="cashier-sidebar" className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="sidebar-brand">
           <div className="logo-ring small">
             <img src={getStoreLogo(settings.logo_version)} alt="" />
           </div>
           <div className="sidebar-brand-text">
-            <strong>{settings.store_name || 'VERSI KOPI'}</strong>
-            <small>Point of Sale</small>
+            <strong>{getStoreName(settings.store_name)}</strong>
+            <small>Sistem kasir</small>
           </div>
           <button
             type="button"
@@ -564,7 +442,7 @@ export default function Kasir() {
             aria-label="Tutup menu"
             onClick={() => setSidebarOpen(false)}
           >
-            ✕
+            ×
           </button>
         </div>
 
@@ -580,7 +458,7 @@ export default function Kasir() {
             <span className="nav-icon">
               <IconCup size={18} />
             </span>
-            <span>Menu Kasir</span>
+            <span>Menu kasir</span>
             {(lockedProducts.length > 0 || warningProducts.length > 0) && (
               <span className="nav-badge">{lockedProducts.length + warningProducts.length}</span>
             )}
@@ -596,7 +474,7 @@ export default function Kasir() {
             <span className="nav-icon">
               <IconReceipt size={18} />
             </span>
-            <span>Riwayat Pesanan</span>
+            <span>Riwayat pesanan</span>
           </button>
           <button
             type="button"
@@ -609,7 +487,7 @@ export default function Kasir() {
             <span className="nav-icon">
               <IconTag size={18} />
             </span>
-            <span>Promo Toko</span>
+            <span>Promo toko</span>
             <span className="nav-badge">{promos.filter((p) => p.active).length}</span>
           </button>
           <button
@@ -623,13 +501,13 @@ export default function Kasir() {
             <span className="nav-icon">
               <IconBook size={18} />
             </span>
-            <span>Panduan Resep</span>
+            <span>Panduan resep</span>
           </button>
         </nav>
 
         <div className="sidebar-foot">
           <button className="btn btn-ghost btn-block btn-sm" onClick={logout}>
-            Keluar Sesi
+            Keluar
           </button>
         </div>
       </aside>
@@ -641,6 +519,8 @@ export default function Kasir() {
             type="button"
             className="hamburger"
             aria-label="Buka navigasi"
+            aria-controls="cashier-sidebar"
+            aria-expanded={sidebarOpen}
             onClick={() => setSidebarOpen(true)}
           >
             <span />
@@ -650,29 +530,27 @@ export default function Kasir() {
           <div className="topbar-title">
             <h1>
               {activeTab === 'menu'
-                ? 'Kasir & Pemesanan'
+                ? 'Kasir dan pemesanan'
                 : activeTab === 'history'
-                ? 'Riwayat Transaksi'
+                ? 'Riwayat transaksi'
                 : activeTab === 'promos'
-                ? 'Promo Toko'
-                : 'Resep & Takaran'}
+                ? 'Promo toko'
+                : 'Resep dan takaran'}
             </h1>
-            <p>Stok bahan baku</p>
           </div>
         </header>
 
-        {notice && (
-          <div className="toast-root">
-            <div className={`toast ${notice.type}`}>
-              <div className="toast-content">
-                <strong>{notice.type === 'error' ? 'Perhatian' : 'Berhasil'}</strong>
-                <small>{notice.text}</small>
-              </div>
-            </div>
-          </div>
-        )}
+        <Notice notice={notice} onDismiss={setNotice} />
 
         <div className="view">
+          {loadErrors.length > 0 && (
+            <div className="login-error show" role="alert">
+              Gagal memperbarui {loadErrors.join(', ')}.{' '}
+              <button type="button" className="btn btn-secondary btn-sm" disabled={loading} onClick={reloadData}>
+                Coba lagi
+              </button>
+            </div>
+          )}
           {/* menu kasir dan keranjang */}
           {activeTab === 'menu' && (
             <div className="cashier-layout">
@@ -685,15 +563,18 @@ export default function Kasir() {
                         <IconAlert size={16} />
                       </span>
                       <div className="pos-alert-text">
-                        <strong>Status Stok Bahan Gudang:</strong>
+                        <strong>Stok gudang</strong>
+                        {alertIngredients.length > 0 && (
+                          <span className="pos-alert-chip warning">{alertIngredients.length} bahan menipis atau habis</span>
+                        )}
                         {lockedProducts.length > 0 && (
                           <span className="pos-alert-chip locked">
-                            <IconLock size={12} /> {lockedProducts.length} Menu Terkunci (Tidak cukup 1 porsi)
+                            <IconLock size={12} /> {lockedProducts.length} menu terkunci
                           </span>
                         )}
                         {warningProducts.length > 0 && (
                           <span className="pos-alert-chip warning">
-                            {warningProducts.length} Menu Menipis (≤20%)
+                            {warningProducts.length} menu menipis (≤20%)
                           </span>
                         )}
                       </div>
@@ -702,15 +583,27 @@ export default function Kasir() {
                         className="pos-alert-toggle"
                         onClick={() => setShowAlertDetails((v) => !v)}
                       >
-                        {showAlertDetails ? 'Sembunyikan Rincian' : 'Lihat Rincian Bahan'}
+                        {showAlertDetails ? 'Sembunyikan rincian' : 'Lihat rincian bahan'}
                       </button>
                     </div>
 
                     {showAlertDetails && (
                       <div className="pos-alert-drawer">
+                        {alertIngredients.length > 0 && (
+                          <div className="pos-alert-section">
+                            <small>Bahan menipis atau habis</small>
+                            <div className="pos-alert-pill-list">
+                              {alertIngredients.map((ingredient) => (
+                                <span key={ingredient.name} className={`pos-mini-alert ${ingredient.is_locked ? 'locked' : 'warning'}`}>
+                                  <strong>{ingredient.name}</strong> ({ingredient.current_stock} {ingredient.unit} • {ingredient.stock_percent}%)
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                         {lockedProducts.length > 0 && (
                           <div className="pos-alert-section">
-                            <small>Terkunci Otomatis (Bahan tidak cukup untuk 1 porsi):</small>
+                            <small>Bahan tidak cukup untuk satu porsi</small>
                             <div className="pos-alert-pill-list">
                               {lockedProducts.map((p) => (
                                 <span key={p.id} className="pos-mini-alert locked">
@@ -723,11 +616,11 @@ export default function Kasir() {
                         )}
                         {warningProducts.length > 0 && (
                           <div className="pos-alert-section">
-                            <small>Peringatan Stok Menipis (Sisa ≤ 20%):</small>
+                            <small>Stok tersisa 20% atau kurang</small>
                             <div className="pos-alert-pill-list">
                               {warningProducts.map((p) => (
                                 <span key={p.id} className="pos-mini-alert warning">
-                                  <strong>{p.name}</strong> ({p.stock} porsi • {p.stock_percent}%)
+                                  <strong>{p.name}</strong> ({getOrderableForProduct(p, menuOffer(p).size)} {p.item_type === 'perporsi' ? 'pcs' : 'porsi'} • {p.stock_percent}%)
                                   {p.limiting_reason ? ` — ${p.limiting_reason}` : ''}
                                 </span>
                               ))}
@@ -742,7 +635,7 @@ export default function Kasir() {
                 {/* filter jenis menu dan pencarian */}
                 <div className="pos-command-bar">
                   <div className="pos-command-top">
-                    <div className="pos-segmented" role="tablist" aria-label="Jenis Menu">
+                    <div className="pos-segmented" role="tablist" aria-label="Jenis menu">
                       <button
                         type="button"
                         role="tab"
@@ -751,7 +644,7 @@ export default function Kasir() {
                         onClick={() => setMenuType('satuan')}
                       >
                         <IconCup size={16} />
-                        <span>Menu Satuan</span>
+                        <span>Menu satuan</span>
                         <em className="pos-seg-count">{satuanProducts.length}</em>
                       </button>
                       <button
@@ -762,7 +655,7 @@ export default function Kasir() {
                         onClick={() => setMenuType('paketan')}
                       >
                         <IconLayers size={16} />
-                        <span>Menu Paketan</span>
+                        <span>Menu paketan</span>
                         <em className="pos-seg-count">{paketanProducts.length}</em>
                       </button>
                     </div>
@@ -773,15 +666,15 @@ export default function Kasir() {
                         type="text"
                         placeholder={
                           menuType === 'paketan'
-                            ? 'Cari nama paket atau isi bundling...'
-                            : 'Cari kopi, matcha, pastry, atau bahan...'
+                            ? 'Cari paket atau isinya'
+                            : 'Cari kopi, matcha, pastry, atau bahan'
                         }
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                       />
                       {search && (
-                        <button type="button" className="search-clear" onClick={() => setSearch('')}>
-                          ✕
+                        <button type="button" className="search-clear" aria-label="Hapus pencarian" onClick={() => setSearch('')}>
+                          ×
                         </button>
                       )}
                     </div>
@@ -796,7 +689,7 @@ export default function Kasir() {
                           className={`pos-cat-pill ${category === cat ? 'active' : ''}`}
                           onClick={() => setCategory(cat)}
                         >
-                          {cat === 'Semua' ? 'Semua Kategori' : cat}
+                          {cat === 'Semua' ? 'Semua kategori' : cat}
                         </button>
                       ))}
                     </div>
@@ -807,12 +700,12 @@ export default function Kasir() {
                 {loading ? (
                   <div className="loading-state">
                     <div className="spinner"></div>
-                    <p>Memuat katalog menu...</p>
+                    <p>Memuat katalog menu</p>
                   </div>
                 ) : filteredProducts.length === 0 ? (
                   <div className="card card-pad">
                     <div className="empty">
-                      <strong>Menu Tidak Ditemukan</strong>
+                      <strong>Menu tidak ditemukan</strong>
                       <p>
                         Tidak ada {menuType === 'paketan' ? 'menu paketan' : 'menu satuan'} yang cocok dengan kata
                         kunci "{search}".
@@ -827,6 +720,7 @@ export default function Kasir() {
                         .filter((item) => item.id === p.id)
                         .reduce((sum, item) => sum + item.qty, 0);
                       const isAdded = justAddedId === p.id;
+                      const offer = menuOffer(p);
                       const stockPct = Number(p.stock_percent ?? 100);
                       const remainingOrderable = Math.max(...applicableSizes(p).map((size) => getOrderableForProduct(p, size)));
                       const isLockedProduct = remainingOrderable < 1;
@@ -901,7 +795,7 @@ export default function Kasir() {
                                 <div className="pos-recipe-line">
                                   {p.recipe_summary.slice(0, 3).map((ing, idx) => (
                                     <span key={idx}>
-                                      {ing.amount_m}
+                                      {ingredientAmount(ing, offer.size)}
                                       {ing.unit} {ing.name.replace(' Pasteurisasi', '').replace(' Organik', '')}
                                     </span>
                                   ))}
@@ -934,12 +828,12 @@ export default function Kasir() {
                               <div className="pos-price-block">
                                 <small>
                                   {p.item_type === 'paketan'
-                                    ? 'Harga Paket'
-                                    : isFoodProduct(p) || p.item_type === 'perporsi'
+                                    ? 'Harga paket'
+                                    : !productHasSize(p)
                                     ? 'Harga per Pcs'
-                                    : 'Regular (M)'}
+                                    : offer.size === 'L' ? 'Large (L)' : 'Regular (M)'}
                                 </small>
-                                <strong>Rp {Number(p.price_m).toLocaleString('id-ID')}</strong>
+                                <strong>Rp {offer.price.toLocaleString('id-ID')}</strong>
                               </div>
 
                               <button
@@ -984,19 +878,15 @@ export default function Kasir() {
               />
 
               {/* keranjang pesanan */}
-              <aside className={`cart-panel ${cartOpen ? 'open' : ''}`}>
+              <aside id="cashier-cart" className={`cart-panel ${cartOpen ? 'open' : ''}`}>
                 <div className="cart-head">
-                  <h3>Ringkasan Pesanan</h3>
+                  <h3>Ringkasan pesanan</h3>
                   <span className="cart-count">{totalCartItems} item</span>
                   {cart.length > 0 && (
                     <button
                       type="button"
                       className="cart-clear"
-                      onClick={() => {
-                        setCart([]);
-                        setAppliedPromo(null);
-                        setPromoError('');
-                      }}
+                      onClick={clearCart}
                     >
                       Bersihkan
                     </button>
@@ -1007,7 +897,7 @@ export default function Kasir() {
                     aria-label="Tutup keranjang"
                     onClick={() => setCartOpen(false)}
                   >
-                    ✕
+                    ×
                   </button>
                 </div>
 
@@ -1017,17 +907,17 @@ export default function Kasir() {
                       <span className="empty-icon">
                         <IconBag size={28} />
                       </span>
-                      <strong>Belum Ada Pesanan</strong>
-                      <p>Pilih menu Satuan atau Paketan di samping untuk mulai mencatat pesanan.</p>
+                      <strong>Belum ada pesanan</strong>
+                      <p>Pilih menu atau paket untuk mulai mencatat pesanan.</p>
                     </div>
                   ) : (
                     cart.map((item) => {
-                      const maxQty = getCartQtyLimit(item);
+                      const maxQty = qtyLimits.get(item.cartItemId);
                       const canIncrement = item.qty < maxQty;
 
                       return (
                         <div key={item.cartItemId} className="cart-item">
-                          <div className="ci-emoji">
+                          <div className="ci-image">
                             <ProductIllustration
                               category={item.item_type === 'paketan' ? 'Paketan' : item.category}
                               size={18}
@@ -1040,13 +930,18 @@ export default function Kasir() {
                             </div>
                             <div className="ci-meta">
                               {[
-                                productHasSize(item, isFoodProduct(item)) ? `Ukuran ${item.size}` : null,
+                                productHasSize(item) ? `Ukuran ${item.size}` : null,
                                 item.sugar ? `Gula ${item.sugar}` : null,
                                 item.note || null,
                               ]
                                 .filter(Boolean)
-                                .join(' • ') || (item.item_type === 'perporsi' ? 'Per Pcs' : isFoodProduct(item) ? 'Makanan' : 'Paket')}
+                                .join(' • ') || (item.item_type === 'paketan' ? 'Paket' : 'Per pcs')}
                             </div>
+                            {item.qty > maxQty && (
+                              <small style={{ color: 'var(--red)' }}>
+                                {maxQty ? `Stok tersisa ${maxQty}. Kurangi jumlah.` : 'Menu tidak tersedia. Hapus dengan tombol minus.'}
+                              </small>
+                            )}
                             <div className="ci-bottom">
                               <span className="ci-price">
                                 Rp {(item.unit_price * item.qty).toLocaleString('id-ID')}
@@ -1094,7 +989,7 @@ export default function Kasir() {
                           <span>
                             Promo <strong>{appliedPromo.code}</strong> (-Rp {discount.toLocaleString('id-ID')})
                           </span>
-                          <button type="button" onClick={() => setAppliedPromo(null)}>
+                          <button type="button" onClick={() => setSelectedPromoCode(null)}>
                             Hapus
                           </button>
                         </div>
@@ -1103,7 +998,7 @@ export default function Kasir() {
                           <div className="promo-row">
                             <input
                               type="text"
-                              placeholder="Kode Promo"
+                              placeholder="Kode promo"
                               value={promoCodeInput}
                               onChange={(e) => {
                                 setPromoCodeInput(e.target.value);
@@ -1133,7 +1028,7 @@ export default function Kasir() {
                     </div>
                     {discount > 0 && (
                       <div className="summary-row discount">
-                        <span>Potongan Promo</span>
+                        <span>Potongan promo</span>
                         <span>-Rp {discount.toLocaleString('id-ID')}</span>
                       </div>
                     )}
@@ -1150,20 +1045,21 @@ export default function Kasir() {
                       </div>
                     )}
                     <div className="summary-row total">
-                      <span>Total Tagihan</span>
+                      <span>Total tagihan</span>
                       <span>Rp {total.toLocaleString('id-ID')}</span>
                     </div>
 
                     <button
                       type="button"
                       className="checkout-btn"
+                      disabled={checkoutDisabled}
                       onClick={() => {
                         setCheckoutError('');
                         setCartOpen(false);
                         setIsCheckoutOpen(true);
                       }}
                     >
-                      <span>Lanjut Pembayaran</span>
+                      <span>Lanjut pembayaran</span>
                       <span className="btn-cart-total">Rp {total.toLocaleString('id-ID')}</span>
                     </button>
                   </div>
@@ -1174,6 +1070,8 @@ export default function Kasir() {
               <button
                 type="button"
                 className="floating-cart"
+                aria-controls="cashier-cart"
+                aria-expanded={cartOpen}
                 onClick={() => setCartOpen(true)}
               >
                 <IconBag size={17} />
@@ -1201,20 +1099,20 @@ export default function Kasir() {
                   <IconSearch size={16} />
                   <input
                     type="text"
-                    placeholder="Cari kode KS-..., nama menu, atau kasir..."
+                    placeholder="Cari nomor pesanan, menu, atau kasir"
                     value={historySearch}
                     onChange={(e) => setHistorySearch(e.target.value)}
                   />
                   {historySearch && (
-                    <button type="button" className="search-clear" onClick={() => setHistorySearch('')}>
-                      ✕
+                    <button type="button" className="search-clear" aria-label="Hapus pencarian" onClick={() => setHistorySearch('')}>
+                      ×
                     </button>
                   )}
                 </div>
                 <div className="chips">
                   {[
-                    { id: 'all', label: 'Semua Metode' },
-                    { id: 'cash', label: 'Tunai (Cash)' },
+                    { id: 'all', label: 'Semua metode' },
+                    { id: 'cash', label: 'Tunai' },
                     { id: 'qris', label: 'QRIS' },
                   ].map((m) => (
                     <button
@@ -1238,7 +1136,7 @@ export default function Kasir() {
                     <div className="empty-icon">
                       <IconReceipt size={30} />
                     </div>
-                    <strong>Transaksi Tidak Ditemukan</strong>
+                    <strong>Transaksi tidak ditemukan</strong>
                     <p>Tidak ada riwayat pesanan yang sesuai dengan pencarian Anda.</p>
                   </div>
                 </div>
@@ -1250,11 +1148,12 @@ export default function Kasir() {
                       <div key={o.id} className="order-card">
                         <div className="order-card-head">
                           <span className="order-code">{o.code}</span>
-                          <span className="order-time">{new Date(o.created_at).toLocaleString('id-ID')}</span>
+                          <span className="order-time">{formatStoreTime(o.created_at)} WIB</span>
+                          {o.status === 'void' && <span className="stock-status-tag locked">Dibatalkan</span>}
                           <span className={`method-chip ${o.payment_method === 'cash' ? 'method-cash' : 'method-qris'}`}>
-                            {o.payment_method?.toUpperCase()}
+                            {paymentLabel(o.payment_method)}
                           </span>
-                          <div className="order-total" style={{ marginLeft: 'auto' }}>
+                          <div className="order-total">
                             Rp {Number(o.total).toLocaleString('id-ID')}
                           </div>
                         </div>
@@ -1278,7 +1177,7 @@ export default function Kasir() {
                             onClick={() => setSelectedReceipt(o)}
                           >
                             <IconPrinter size={15} />
-                            <span>Lihat Struk</span>
+                            <span>Lihat struk</span>
                           </button>
                         </div>
                       </div>
@@ -1289,128 +1188,21 @@ export default function Kasir() {
             </div>
           )}
 
-          {/* promo toko */}
-          {activeTab === 'promos' && (
-            <div>
-              <div className="section-head">
-                <div>
-
-                  <p>Tambahkan kode voucher baru, atur diskon persen atau potongan harga, dan terapkan ke pesanan.</p>
-                </div>
-                <div className="head-action">
-                  <button type="button" className="btn btn-primary" onClick={openAddPromoModal}>
-                    + Tambah Promo Toko
-                  </button>
-                </div>
-              </div>
-
-              <div className="filter-bar">
-                <div className="search-box">
-                  <IconSearch size={16} />
-                  <input
-                    type="text"
-                    placeholder="Cari kode promo (misal: NGOPI15, HEMAT10K)..."
-                    value={promoSearch}
-                    onChange={(e) => setPromoSearch(e.target.value)}
-                  />
-                  {promoSearch && (
-                    <button type="button" className="search-clear" onClick={() => setPromoSearch('')}>
-                      ✕
-                    </button>
-                  )}
-                </div>
-                <div className="chips">
-                  {[
-                    { id: 'all', label: 'Semua Promo' },
-                    { id: 'percent', label: 'Diskon Persen (%)' },
-                    { id: 'fixed', label: 'Potongan Harga (Rp)' },
-                  ].map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      className={`chip ${promoFilterType === t.id ? 'active' : ''}`}
-                      onClick={() => setPromoFilterType(t.id)}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {filteredPromos.length === 0 ? (
-                <div className="card card-pad">
-                  <div className="empty">
-                    <strong>Promo Tidak Ditemukan</strong>
-                    <p>Belum ada promo yang sesuai pencarian. Klik "+ Tambah Promo Toko" untuk membuat promo baru.</p>
-                  </div>
-                </div>
-              ) : (
-                <div className="promo-grid">
-                  {filteredPromos.map((p) => (
-                    <div key={p.id} className={`promo-card ${!p.active ? 'promo-inactive' : ''}`}>
-                      <span className={`promo-stamp ${!p.active ? 'off' : ''}`}>
-                        {p.active ? 'Aktif' : 'Nonaktif'}
-                      </span>
-                      <span className="promo-code">{p.code}</span>
-                      <div className="promo-value">
-                        {p.type === 'percent' ? `${p.value}%` : `Rp ${Number(p.value).toLocaleString('id-ID')}`}
-                        <small>{p.type === 'percent' ? ' diskon' : ' potongan'}</small>
-                      </div>
-                      <div className="promo-meta">
-                        Minimum belanja Rp {Number(p.min_subtotal).toLocaleString('id-ID')}
-                        {Number(p.max_discount) > 0 &&
-                          ` • Maks. potongan Rp ${Number(p.max_discount).toLocaleString('id-ID')}`}
-                      </div>
-                      <div className="promo-card-actions">
-                        {p.active && cart.length > 0 && (
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            onClick={() => {
-                              handleApplyPromo(p.code);
-                              setActiveTab('menu');
-                            }}
-                          >
-                            Pakai Promo
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => openEditPromoModal(p)}
-                        >
-                          Ubah
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-soft btn-sm"
-                          onClick={() => handleTogglePromoActive(p)}
-                        >
-                          {p.active ? 'Nonaktifkan' : 'Aktifkan'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          onClick={() => handleDeletePromo(p)}
-                        >
-                          Hapus
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+          <PromoPanel
+            visible={activeTab === 'promos'}
+            promos={promos}
+            onNotice={showNotice}
+            onReload={reloadData}
+            onApply={cart.length ? (code) => {
+              handleApplyPromo(code);
+              setActiveTab('menu');
+            } : undefined}
+          />
 
           {/* panduan resep */}
           {activeTab === 'recipes' && (
             <div>
               <div className="section-head">
-                <div>
-
-                  <p>Stok bahan baku</p>
-                </div>
               </div>
 
               <div className="filter-bar">
@@ -1418,13 +1210,13 @@ export default function Kasir() {
                   <IconSearch size={16} />
                   <input
                     type="text"
-                    placeholder="Cari nama menu atau bahan (misal: espresso, susu, gula aren)..."
+                    placeholder="Cari nama menu atau bahan"
                     value={recipeSearch}
                     onChange={(e) => setRecipeSearch(e.target.value)}
                   />
                   {recipeSearch && (
-                    <button type="button" className="search-clear" onClick={() => setRecipeSearch('')}>
-                      ✕
+                    <button type="button" className="search-clear" aria-label="Hapus pencarian" onClick={() => setRecipeSearch('')}>
+                      ×
                     </button>
                   )}
                 </div>
@@ -1445,7 +1237,7 @@ export default function Kasir() {
               {filteredRecipeProducts.length === 0 ? (
                 <div className="card card-pad">
                   <div className="empty">
-                    <strong>Resep Tidak Ditemukan</strong>
+                    <strong>Resep tidak ditemukan</strong>
                     <p>Tidak ada panduan resep yang cocok dengan pencarian Anda.</p>
                   </div>
                 </div>
@@ -1472,13 +1264,13 @@ export default function Kasir() {
                           <span className="recipe-time-pill">{recipe.prep_time}</span>
                         </div>
                         <div className="recipe-card-body">
-                          <div className="recipe-ing-table-wrap">
+                          <div className="recipe-ing-table-wrap" tabIndex={0} role="region" aria-label={`Takaran bahan ${prod.name}`}>
                             <table className="recipe-ing-table">
                               <thead>
                                 <tr>
-                                  <th>Bahan Baku</th>
-                                  <th>Regular (M)</th>
-                                  <th>Large (L)</th>
+                                  <th scope="col">Bahan baku</th>
+                                  <th scope="col">Regular (M)</th>
+                                  <th scope="col">Large (L)</th>
                                 </tr>
                               </thead>
                               <tbody>
@@ -1489,7 +1281,7 @@ export default function Kasir() {
                                       <strong>{ing.amount_m}</strong> {ing.unit}
                                     </td>
                                     <td>
-                                      <strong>{ing.amount_l}</strong> {ing.unit}
+                                      <strong>{ingredientAmount(ing, 'L')}</strong> {ing.unit}
                                     </td>
                                   </tr>
                                 ))}
@@ -1498,13 +1290,13 @@ export default function Kasir() {
                           </div>
                           {recipe.steps && (
                             <div className="recipe-steps-box">
-                              <span className="recipe-box-label">Langkah Penyajian</span>
+                              <span className="recipe-box-label">Langkah penyajian</span>
                               <p>{recipe.steps}</p>
                             </div>
                           )}
                           {recipe.barista_note && (
                             <div className="recipe-note-box">
-                              <strong>Catatan Barista:</strong> {recipe.barista_note}
+                              <strong>Catatan barista:</strong> {recipe.barista_note}
                             </div>
                           )}
                         </div>
@@ -1518,130 +1310,25 @@ export default function Kasir() {
         </div>
       </main>
 
-      {/* modal promo */}
-      {isPromoModalOpen && (
-        <div className="modal-backdrop" onClick={() => setIsPromoModalOpen(false)}>
-          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <div>
-                <h3>{editingPromoId ? 'Ubah Promo Toko' : 'Tambah Promo Toko Baru'}</h3>
-                <p>Atur kode voucher, tipe potongan harga, dan syarat minimum belanja</p>
-              </div>
-              <button type="button" className="modal-close" onClick={() => setIsPromoModalOpen(false)}>
-                ✕
-              </button>
-            </div>
-            <form onSubmit={handleSavePromo}>
-              <div className="modal-body">
-                <div className="form-grid">
-                  <label className="field">
-                    <span className="field-label">Kode Promo</span>
-                    <input
-                      type="text"
-                      required
-                      maxLength={32}
-                      className="input"
-                      placeholder="Contoh: KOPIHEMAT20"
-                      value={promoFormCode}
-                      onChange={(e) => setPromoFormCode(e.target.value.toUpperCase())}
-                    />
-                  </label>
-
-                  <label className="field">
-                    <span className="field-label">Tipe Potongan</span>
-                    <select
-                      className="select"
-                      value={promoFormType}
-                      onChange={(e) => setPromoFormType(e.target.value)}
-                    >
-                      <option value="percent">Diskon Persentase (%)</option>
-                      <option value="fixed">Potongan Nominal Tetap (Rp)</option>
-                    </select>
-                  </label>
-
-                  <label className="field">
-                    <span className="field-label">
-                      {promoFormType === 'percent' ? 'Besar Diskon (%)' : 'Nominal Potongan (Rp)'}
-                    </span>
-                    <input
-                      type="number"
-                      min="1"
-                      max={promoFormType === 'percent' ? '100' : '10000000'}
-                      required
-                      className="input"
-                      value={promoFormValue}
-                      onChange={(e) => setPromoFormValue(e.target.value)}
-                    />
-                  </label>
-
-                  <label className="field">
-                    <span className="field-label">Minimum Belanja (Rp)</span>
-                    <input
-                      type="number"
-                      min="0"
-                      required
-                      className="input"
-                      value={promoFormMinSubtotal}
-                      onChange={(e) => setPromoFormMinSubtotal(e.target.value)}
-                    />
-                  </label>
-
-                  {promoFormType === 'percent' && (
-                    <label className="field span-2">
-                      <span className="field-label">Maksimum Potongan Rp (Isi 0 jika tanpa batas)</span>
-                      <input
-                        type="number"
-                        min="0"
-                        className="input"
-                        value={promoFormMaxDiscount}
-                        onChange={(e) => setPromoFormMaxDiscount(e.target.value)}
-                      />
-                    </label>
-                  )}
-
-                  <label className="field span-2" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <input
-                      type="checkbox"
-                      checked={promoFormActive}
-                      onChange={(e) => setPromoFormActive(e.target.checked)}
-                      style={{ width: '16px', height: '16px', accentColor: 'var(--coffee-700)' }}
-                    />
-                    <span className="field-label" style={{ margin: 0 }}>
-                      Aktifkan promo ini agar langsung bisa digunakan di kasir
-                    </span>
-                  </label>
-                </div>
-              </div>
-              <div className="modal-actions">
-                <button type="button" className="btn btn-secondary" onClick={() => setIsPromoModalOpen(false)}>
-                  Batal
-                </button>
-                <button type="submit" disabled={savingPromo} className="btn btn-primary">
-                  {savingPromo ? 'Menyimpan...' : 'Simpan Promo'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {/* modal varian menu */}
       {selectedLiveProduct && (
         <div className="modal-backdrop" onClick={() => setSelectedProduct(null)}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div>
-                <h3>Detail Pesanan {selectedLiveProduct.item_type === 'paketan' ? 'Paketan' : 'Menu'}</h3>
+                <h3>Detail pesanan {selectedLiveProduct.item_type === 'paketan' ? 'Paketan' : 'Menu'}</h3>
                 <p>
-                  {selectedProductHasSugar
+                  {selectedProductHasSize
                     ? 'Sesuaikan ukuran, tingkat kemanisan, dan catatan khusus'
+                    : selectedProductHasSugar
+                    ? 'Sesuaikan tingkat kemanisan, jumlah, dan catatan khusus'
                     : selectedLiveProduct.item_type === 'perporsi'
                     ? 'Sesuaikan jumlah pcs dan catatan khusus pesanan'
                     : 'Sesuaikan porsi dan catatan khusus pesanan'}
                 </p>
               </div>
-              <button type="button" className="modal-close" onClick={() => setSelectedProduct(null)}>
-                ✕
+              <button type="button" className="modal-close" aria-label="Tutup" onClick={() => setSelectedProduct(null)}>
+                ×
               </button>
             </div>
             <div className="modal-body">
@@ -1684,7 +1371,7 @@ export default function Kasir() {
                 Array.isArray(selectedLiveProduct.bundle_items) &&
                 selectedLiveProduct.bundle_items.length > 0 && (
                   <div className="option-group">
-                    <div className="option-label">Komponen Isi Paketan</div>
+                    <div className="option-label">Komponen isi paketan</div>
                     <div className="order-items-preview">
                       {selectedLiveProduct.bundle_items.map((bi, idx) => (
                         <span key={idx} className="order-item-pill">
@@ -1697,7 +1384,7 @@ export default function Kasir() {
 
               {selectedProductHasSize ? (
                 <div className="option-group">
-                  <div className="option-label">Ukuran Cup</div>
+                  <div className="option-label">Ukuran cup</div>
                   <div className="size-grid">
                     <button
                       type="button"
@@ -1734,7 +1421,7 @@ export default function Kasir() {
               ) : (
                 <div className="option-group">
                   <div className="option-label">
-                    {selectedLiveProduct.item_type === 'paketan' ? 'Harga Paket' : 'Harga per Pcs'}
+                    {selectedLiveProduct.item_type === 'paketan' ? 'Harga paket' : 'Harga per Pcs'}
                   </div>
                   <div className="pm-price" style={{ marginTop: 0 }}>
                     Rp {Number(selectedLiveProduct.price_m).toLocaleString('id-ID')}
@@ -1745,7 +1432,7 @@ export default function Kasir() {
               {selectedProductRecipe && (
                 <div className="option-group">
                   <div className="option-label">
-                    Pemakaian Bahan Baku Gudang (
+                    Pemakaian bahan baku gudang (
                     {selectedProductHasSize ? (selectedSize === 'M' ? 'Regular M' : 'Large L') : 'Standar'} × {selectedQuantity})
                   </div>
                   <div className="order-items-preview">
@@ -1753,7 +1440,7 @@ export default function Kasir() {
                       <span key={i} className="order-item-pill">
                         {ing.name}:{' '}
                         <strong>
-                          {(Number(selectedSize === 'M' ? ing.amount_m : ing.amount_l) || 0) * selectedQuantity}{' '}
+                          {ingredientAmount(ing, selectedSize, selectedQuantity)}{' '}
                           {ing.unit}
                         </strong>
                       </span>
@@ -1764,7 +1451,7 @@ export default function Kasir() {
 
               {selectedProductHasSugar && (
                 <div className="option-group">
-                  <div className="option-label">Takaran Gula</div>
+                  <div className="option-label">Takaran gula</div>
                   <div className="sugar-grid">
                     {SUGAR_LEVELS.map((sug) => (
                       <button
@@ -1811,7 +1498,7 @@ export default function Kasir() {
                   </div>
                 </div>
                 <div className="note-field">
-                  <div className="option-label">Catatan Pesanan</div>
+                  <div className="option-label">Catatan pesanan</div>
                   <input
                     type="text"
                     maxLength={120}
@@ -1836,7 +1523,7 @@ export default function Kasir() {
                 disabled={selectedProductMaxAdd <= 0}
                 onClick={addToCartFromModal}
               >
-                Tambah ke Pesanan
+                Tambah ke pesanan
               </button>
             </div>
           </div>
@@ -1845,15 +1532,15 @@ export default function Kasir() {
 
       {/* modal pembayaran */}
       {isCheckoutOpen && (
-        <div className="modal-backdrop" onClick={() => setIsCheckoutOpen(false)}>
+        <div className="modal-backdrop" onClick={() => !isSubmitting && setIsCheckoutOpen(false)}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div>
-                <h3>Penyelesaian Pembayaran</h3>
-                <p>Pilih metode pembayaran dan konfirmasi transaksi</p>
+                <h3>Pembayaran</h3>
+                <p>Total tagihan Rp {total.toLocaleString('id-ID')}</p>
               </div>
-              <button type="button" className="modal-close" onClick={() => setIsCheckoutOpen(false)}>
-                ✕
+              <button type="button" className="modal-close" aria-label="Tutup" disabled={isSubmitting} onClick={() => setIsCheckoutOpen(false)}>
+                ×
               </button>
             </div>
             <div className="modal-body">
@@ -1867,19 +1554,21 @@ export default function Kasir() {
                 <button
                   type="button"
                   className={`pay-method ${paymentMethod === 'cash' ? 'active' : ''}`}
+                  disabled={isSubmitting}
                   onClick={() => setPaymentMethod('cash')}
                 >
                   <span className="pay-icon">
                     <IconWallet size={18} />
                   </span>
                   <div>
-                    <span className="pay-name">Tunai (Cash)</span>
+                    <span className="pay-name">Tunai</span>
                     <span className="pay-desc">Pembayaran uang tunai di kasir</span>
                   </div>
                 </button>
                 <button
                   type="button"
                   className={`pay-method ${paymentMethod === 'qris' ? 'active' : ''}`}
+                  disabled={isSubmitting}
                   onClick={() => setPaymentMethod('qris')}
                 >
                   <span className="pay-icon">
@@ -1894,87 +1583,97 @@ export default function Kasir() {
 
               {paymentMethod === 'cash' ? (
                 <div className="cash-section">
-                  <div className="option-label">Nominal Uang Diterima (Rp)</div>
+                  <div className="option-label">Nominal uang diterima (Rp)</div>
                   <input
                     type="number"
                     min="0"
+                    max="100000000"
+                    step="1"
+                    disabled={isSubmitting}
                     className="input"
                     placeholder="Masukkan nominal uang pelanggan"
                     value={cashReceived}
                     onChange={(e) => setCashReceived(e.target.value)}
                   />
                   <div className="quick-cash">
-                    {[total, 50000, 100000].map((amt, i) => (
-                      <button key={i} type="button" onClick={() => setCashReceived(String(amt))}>
-                        {amt === total ? 'Uang Pas' : `Rp ${amt.toLocaleString('id-ID')}`}
+                    {[total, ...[50000, 100000].filter((amt) => amt > total)].map((amt) => (
+                      <button key={amt} type="button" disabled={isSubmitting} onClick={() => setCashReceived(String(amt))}>
+                        {amt === total ? 'Uang pas' : `Rp ${amt.toLocaleString('id-ID')}`}
                       </button>
                     ))}
                   </div>
 
-                  {Number(cashReceived) >= total && (
+                  {cashReceived && !paymentReady && (
+                    <div className="change-box warn">
+                      <strong>{Number(cashReceived) < total
+                        ? 'Uang tunai belum mencukupi.'
+                        : 'Masukkan rupiah bulat hingga Rp 100.000.000.'}</strong>
+                    </div>
+                  )}
+                  {paymentReady && (
                     <div className="change-box">
-                      <span>Uang Kembalian</span>
+                      <span>Uang kembalian</span>
                       <strong>Rp {(Number(cashReceived) - total).toLocaleString('id-ID')}</strong>
                     </div>
                   )}
                 </div>
               ) : (
                 <div className="qris-box">
-                  <span className="qris-label">{settings.qris_merchant || 'VERSI KOPI QRIS'}</span>
+                  <span className="qris-label">{settings.qris_merchant || getStoreName(settings.store_name)}</span>
                   <div className="qris-amount">Rp {total.toLocaleString('id-ID')}</div>
-                  <img
-                    src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=VERSIKOPI_PAYMENT"
-                    alt="QRIS"
-                  />
-                  <span className="qris-sub">Silakan arahkan pemindai QR pelanggan ke kode di atas</span>
+                  <strong>Gunakan QRIS resmi toko.</strong>
+                  <span>Pastikan dana sudah masuk di aplikasi merchant sebelum mengonfirmasi pembayaran.</span>
                 </div>
               )}
             </div>
             <div className="modal-actions">
-              <button type="button" className="btn btn-secondary" onClick={() => setIsCheckoutOpen(false)}>
+              <button type="button" className="btn btn-secondary" disabled={isSubmitting} onClick={() => setIsCheckoutOpen(false)}>
                 Batal
               </button>
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={isSubmitting || (paymentMethod === 'cash' && Number(cashReceived) < total)}
+                disabled={isSubmitting || checkoutDisabled || !paymentReady}
                 onClick={handleProcessOrder}
               >
-                {isSubmitting ? 'Memproses...' : 'Konfirmasi Pembayaran'}
+                {isSubmitting ? 'Memproses' : 'Konfirmasi pembayaran'}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* modal struk */}
-      {activeReceipt && (
+    </div>
+
+    {/* modal struk */}
+    {activeReceipt && (
         <div className="modal-backdrop">
           <div className="modal-sheet modal-sm">
             <div className="modal-head no-print">
               <div>
-                <h3>Struk Transaksi</h3>
-                <p>Bukti pembayaran resmi pelanggan</p>
+                <h3>Struk transaksi</h3>
+                <p>{activeReceipt.status === 'void' ? 'Transaksi dibatalkan' : 'Bukti pembayaran'}</p>
               </div>
               <button
                 type="button"
-                className="modal-close"
+                className="modal-close" aria-label="Tutup struk"
                 onClick={() => {
                   setSuccessOrder(null);
                   setSelectedReceipt(null);
                 }}
               >
-                ✕
+                ×
               </button>
             </div>
             <div className="modal-body">
               <div className="receipt">
                 <div className="receipt-center">
-                  <img src={receiptLogo} alt="" className="receipt-logo" />
-                  <h4>{settings.store_name || 'VERSI KOPI'}</h4>
+                  <img src={settings.logo_version ? getStoreLogo(settings.logo_version) : receiptLogo} alt="" className="receipt-logo" />
+                  <h4>{getStoreName(settings.store_name)}</h4>
                   <div className="rc-sub">{settings.tagline}</div>
                   <div className="rc-sub">{settings.address}</div>
                   {settings.phone && <div className="rc-sub">Telp: {settings.phone}</div>}
+                  {activeReceipt.status === 'void' && <strong>Transaksi dibatalkan</strong>}
                 </div>
                 <div className="dashed"></div>
                 <div className="receipt-row">
@@ -1983,11 +1682,7 @@ export default function Kasir() {
                 </div>
                 <div className="receipt-row">
                   <span>Waktu</span>
-                  <span className="r">
-                    {activeReceipt.created_at
-                      ? new Date(activeReceipt.created_at).toLocaleString('id-ID')
-                      : '-'}
-                  </span>
+                  <span className="r">{activeReceipt.created_at ? formatStoreTime(activeReceipt.created_at) + ' WIB' : '-'}</span>
                 </div>
                 <div className="receipt-row">
                   <span>Kasir</span>
@@ -1995,7 +1690,7 @@ export default function Kasir() {
                 </div>
                 <div className="receipt-row">
                   <span>Metode</span>
-                  <span className="r">{activeReceipt.payment_method?.toUpperCase()}</span>
+                  <span className="r">{paymentLabel(activeReceipt.payment_method)}</span>
                 </div>
 
                 {activeReceiptItems.length > 0 && (
@@ -2006,7 +1701,7 @@ export default function Kasir() {
                         <div className="receipt-row">
                           <span className="receipt-item-name">
                             {it.name}
-                            {productHasSize(it, isFoodProduct(it)) ? ` (${it.size || 'M'})` : ''} ×{it.qty}
+                            {productHasSize(it) ? ` (${it.size || 'M'})` : ''} ×{it.qty}
                           </span>
                           <span className="r">
                             Rp {(Number(it.unit_price || 0) * Number(it.qty || 1)).toLocaleString('id-ID')}
@@ -2023,20 +1718,14 @@ export default function Kasir() {
                 )}
 
                 <div className="dashed"></div>
-                {Number(activeReceipt.discount) > 0 && (
-                  <div className="receipt-row">
-                    <span>Diskon</span>
-                    <span className="r">-Rp {Number(activeReceipt.discount).toLocaleString('id-ID')}</span>
+                {receiptCharges(activeReceipt).map(([label, amount]) => (
+                  <div className="receipt-row" key={label}>
+                    <span>{label}</span>
+                    <span className="r">{amount < 0 ? '-' : ''}Rp {Math.abs(amount).toLocaleString('id-ID')}</span>
                   </div>
-                )}
-                {Number(activeReceipt.tax) > 0 && (
-                  <div className="receipt-row">
-                    <span>Pajak</span>
-                    <span className="r">Rp {Number(activeReceipt.tax).toLocaleString('id-ID')}</span>
-                  </div>
-                )}
+                ))}
                 <div className="receipt-row receipt-total">
-                  <span>TOTAL</span>
+                  <span>Total</span>
                   <span className="r">Rp {Number(activeReceipt.total).toLocaleString('id-ID')}</span>
                 </div>
                 {activeReceipt.payment_method === 'cash' && Number(activeReceipt.cash_received) > 0 && (
@@ -2060,7 +1749,7 @@ export default function Kasir() {
             <div className="modal-actions no-print">
               <button type="button" className="btn btn-primary" onClick={() => window.print()}>
                 <IconPrinter size={16} />
-                <span>Cetak Struk</span>
+                <span>Cetak struk</span>
               </button>
               <button
                 type="button"
@@ -2075,7 +1764,6 @@ export default function Kasir() {
             </div>
           </div>
         </div>
-      )}
-    </div>
-  );
+    )}
+  </>);
 }

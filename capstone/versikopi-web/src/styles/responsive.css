@@ -1,0 +1,545 @@
+/* Tata letak responsif */
+@media screen {
+  .app,
+  .login-screen,
+  .modal-sheet {
+    overflow-wrap: anywhere;
+  }
+  .receipt-row .r {
+    white-space: normal;
+    text-align: right;
+  }
+  .receipt-row > :first-child {
+    min-width: 0;
+  }
+  .modal-sheet {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  html:has(.modal-backdrop) {
+    overflow: hidden;
+  }
+}
+@media screen and (max-width: 1180px) {
+  .sidebar {
+    width: 216px;
+  }
+  .nav-item {
+    padding-inline: 10px;
+  }
+  .view,
+  .topbar {
+    padding-inline: 18px;
+  }
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cashier-layout {
+    gap: 16px;
+    grid-template-columns: minmax(0, 1fr) 330px;
+  }
+  .restock-layout {
+    grid-template-columns: 320px minmax(0, 1fr);
+  }
+}
+@media screen and (max-width: 1060px) {
+  .login-card {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 520px;
+  }
+  .login-brand-panel {
+    display: none;
+  }
+  .login-form-panel {
+    padding: 34px 30px;
+  }
+  .cashier-layout,
+  .settings-grid,
+  .restock-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .restock-form {
+    position: static;
+  }
+  html:has(.cart-panel.open) {
+    overflow: hidden;
+  }
+  .cart-panel {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: min(400px, 94%);
+    max-height: 100vh;
+    max-height: 100dvh;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    border-radius: 20px 0 0 20px;
+    z-index: 90;
+    visibility: hidden;
+    transform: translateX(106%);
+    transition:
+      transform 0.35s var(--ease),
+      visibility 0s 0.35s;
+    box-shadow: -20px 0 50px rgba(23, 15, 10, 0.3);
+  }
+  .cart-panel.open {
+    visibility: visible;
+    transform: translateX(0);
+    transition-delay: 0s;
+  }
+  .cart-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(23, 15, 10, 0.45);
+    backdrop-filter: blur(3px);
+    z-index: 85;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.3s;
+  }
+  .cart-scrim.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .cart-close-mobile {
+    display: grid;
+    place-items: center;
+    order: -1;
+    width: 38px;
+    height: 38px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .floating-cart {
+    display: inline-flex;
+    bottom: max(18px, env(safe-area-inset-bottom));
+  }
+  .view:has(.floating-cart) {
+    padding-bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+  .pos-command-top {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .pos-segmented {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 148px), 1fr));
+  }
+  .pos-search-wrap {
+    width: 100%;
+    flex: auto;
+  }
+  .pos-seg-btn {
+    padding-inline: 10px;
+  }
+}
+@media screen and (max-width: 900px) {
+  html:has(.sidebar.open) {
+    overflow: hidden;
+  }
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 95;
+    width: min(280px, 94%);
+    padding-block: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-bottom));
+    visibility: hidden;
+    transform: translateX(-105%);
+    transition:
+      transform 0.35s var(--ease),
+      visibility 0s 0.35s;
+    box-shadow: 20px 0 50px rgba(23, 15, 10, 0.35);
+  }
+  .sidebar.open {
+    visibility: visible;
+    transform: translateX(0);
+    transition-delay: 0s;
+  }
+  .sidebar-scrim.show {
+    z-index: 92;
+    display: block;
+    opacity: 1;
+  }
+  .sidebar-close {
+    display: block;
+  }
+  .hamburger {
+    display: flex;
+  }
+  .view {
+    padding: 20px 18px 100px;
+  }
+  .topbar {
+    gap: 12px;
+    padding: 13px 18px;
+  }
+  .settings-grid {
+    gap: 13px;
+  }
+  .recent-order {
+    gap: 8px;
+  }
+}
+@media screen and (max-width: 720px) {
+  .login-screen {
+    padding: 14px;
+    align-items: start;
+  }
+  .login-card {
+    margin-top: clamp(0px, 4vh, 30px);
+    border-radius: 24px;
+  }
+  .login-form-panel {
+    padding: 26px 22px;
+    gap: 16px;
+  }
+
+  .topbar-title p {
+    display: none;
+  }
+  .topbar-title h1 {
+    font-size: 20px;
+  }
+  .view {
+    padding: 16px 14px 96px;
+  }
+  .section-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .section-head .head-action {
+    margin-left: 0;
+    width: 100%;
+  }
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stat-grid {
+    gap: 10px;
+  }
+  .stat-value {
+    font-size: clamp(18px, 4vw, 21px);
+  }
+  .stat-card {
+    padding: 13px;
+  }
+  .modal-backdrop {
+    padding: 0;
+    align-items: flex-end;
+  }
+  .modal-sheet {
+    width: 100%;
+    max-height: 92vh;
+    max-height: 92dvh;
+    margin-bottom: 0;
+    border-radius: 24px 24px 0 0;
+    animation: sheetUp 0.35s var(--ease);
+  }
+  .modal-actions {
+    border-radius: 0;
+    padding-bottom: max(18px, env(safe-area-inset-bottom));
+  }
+  .modal-body:last-child {
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
+  }
+  .sugar-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .sugar-name {
+    font-size: 10px;
+  }
+  .order-card-head {
+    gap: 8px;
+    padding: 11px 13px;
+  }
+  .order-card-body {
+    padding: 10px 13px;
+  }
+  .order-card-foot {
+    padding: 9px 13px;
+  }
+  .order-total {
+    font-size: 13px;
+  }
+  .order-cashier {
+    display: none;
+  }
+  .filter-bar {
+    padding: 10px;
+  }
+  .filter-bar .search-box {
+    max-width: none;
+    flex: 1 1 100%;
+  }
+  .filter-summary {
+    margin-left: 0;
+    flex: 1 1 100%;
+  }
+  .toast-root {
+    top: 12px;
+    right: 12px;
+    left: 12px;
+  }
+  .toast {
+    max-width: none;
+    font-size: 14px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .table {
+    min-width: 560px;
+  }
+  .recipe-ing-header-row {
+    display: none;
+  }
+  .recipe-ing-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 12px;
+    background: #fcfaf7;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+  }
+  .recipe-ing-row > input:first-child {
+    grid-column: span 2;
+  }
+  .floating-cart {
+    left: 14px;
+    right: 14px;
+    max-width: none;
+    bottom: max(14px, env(safe-area-inset-bottom));
+    justify-content: center;
+  }
+  .admin-search-actions,
+  .admin-search-actions .search-box {
+    width: 100%;
+    max-width: none;
+  }
+  .admin-search-actions {
+    justify-content: flex-start;
+  }
+  .card-pad,
+  .card-head,
+  .settings-section,
+  .stock-alert-panel,
+  .recipe-card-head,
+  .recipe-card-body,
+  .recipe-card-foot {
+    padding: 16px;
+  }
+  .recipe-ing-table :is(th, td) {
+    padding-inline: 8px;
+  }
+  .inv-row {
+    display: grid;
+    gap: 9px;
+    padding: 10px;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .inv-time {
+    min-width: 0;
+    grid-column: 2 / -1;
+    text-align: left;
+  }
+}
+@keyframes sheetUp {
+  from {
+    opacity: 0.6;
+    transform: translateY(60px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media screen and (max-width: 480px) {
+  .login-form-panel {
+    padding: 22px 16px;
+  }
+  .login-heading h2 {
+    font-size: 22px;
+  }
+  .role-card {
+    gap: 10px;
+    padding: 12px;
+  }
+  .role-grid,
+  .modal-actions {
+    gap: 8px;
+  }
+  .role-icon {
+    width: 38px;
+    height: 38px;
+  }
+  .bundle-editor-row {
+    grid-template-columns: minmax(0, 1fr) 44px;
+  }
+  .bundle-editor-row select {
+    grid-column: 1 / -1;
+  }
+  .report-dates,
+  .report-dates .input {
+    width: 100%;
+  }
+  .account-row .ro-time {
+    flex-basis: 100%;
+  }
+  .recent-order,
+  .promo-card,
+  .admin-menu-card {
+    padding: 14px;
+  }
+  .promo-value {
+    font-size: 23px;
+  }
+  .pos-segmented,
+  .size-grid,
+  .pay-methods,
+  .reset-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pos-command-bar,
+  .pos-alert-bar {
+    padding: 12px;
+  }
+  .pos-cat-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .pos-cat-pill {
+    flex: none;
+    white-space: nowrap;
+  }
+  .pm-hero {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .modal-head,
+  .modal-body,
+  .modal-actions {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .cart-head,
+  .cart-items,
+  .cart-summary {
+    padding: 14px;
+  }
+  .ci-name,
+  .ci-meta {
+    white-space: normal;
+  }
+  .cart-head h3 {
+    font-size: 16px;
+  }
+  .cart-head {
+    gap: 6px;
+  }
+  .cart-item {
+    padding: 10px;
+    gap: 8px;
+  }
+  .qty-btn {
+    width: 32px;
+    height: 32px;
+  }
+  .cart-clear,
+  .promo-row .btn,
+  .quick-cash button {
+    min-height: 36px;
+  }
+  .modal-actions .btn {
+    padding-inline: 12px;
+  }
+  .modal-actions .btn-primary {
+    flex: 1 1 10rem;
+  }
+  .product-photo-field {
+    flex-wrap: wrap;
+  }
+  .product-photo-input {
+    flex-basis: 180px;
+  }
+}
+@media screen and (max-width: 400px) {
+  .stat-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cart-panel {
+    width: 100%;
+    border-radius: 0;
+  }
+  .sugar-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .cart-head {
+    display: grid;
+    grid-template-columns: 38px minmax(0, 1fr) auto;
+  }
+  .cart-head h3 {
+    grid-column: 2 / -1;
+  }
+  .cart-count {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+@media screen and (max-width: 720px), screen and (pointer: coarse) {
+  :is(.login-screen, .app, .modal-sheet) :is(input, select, textarea) {
+    font-size: 16px;
+  }
+}
+
+/* Pada layar pendek, gulir seluruh panel agar tombol tetap terjangkau. */
+@media screen and (max-height: 640px) {
+  .login-screen {
+    padding-block: 12px;
+    align-items: start;
+  }
+  .login-card {
+    margin-top: 0;
+  }
+  .login-form-panel {
+    padding-block: 18px;
+    gap: 12px;
+  }
+  .sidebar {
+    gap: 12px;
+  }
+  .restock-form {
+    position: static;
+  }
+  .cart-items {
+    flex: 1 0 auto;
+    overflow: visible;
+    min-height: 0;
+  }
+  .cart-head,
+  .cart-items,
+  .cart-summary,
+  .modal-head,
+  .modal-body {
+    padding-block: 12px;
+  }
+  .modal-sheet > form,
+  .modal-body {
+    flex: none;
+  }
+  .modal-body {
+    overflow: visible;
+  }
+  .modal-backdrop {
+    padding-block: 0;
+  }
+  .modal-sheet {
+    max-height: 100vh;
+    max-height: 100dvh;
+  }
+  .modal-actions {
+    padding-block: 12px max(12px, env(safe-area-inset-bottom));
+  }
+}

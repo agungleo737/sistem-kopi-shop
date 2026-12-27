@@ -1,6 +1,13 @@
 import { useCallback, useState, useEffect, useRef } from 'react';
+import Notice from '../components/Notice.jsx';
+import PromoPanel from '../components/PromoPanel.jsx';
 import { useAuth } from '../context/useAuth';
 import api from '../lib/api';
+import { watchDrawer } from '../lib/drawers.js';
+import { formatStoreTime, orderPeriod, storeDate } from '../lib/storeTime.js';
+import { paymentLabel } from '../lib/orders.js';
+import { loadPosData } from '../lib/posData.js';
+import { productStockUpdate, recipeRows, topSellingMenus, orderCsv } from '../lib/admin.js';
 import {
   IconChart,
   IconCup,
@@ -14,11 +21,10 @@ import {
   IconLock,
   IconAlert,
   IconLayers,
-
 } from '../components/Icons';
 import { getProductImage } from '../lib/productImages';
 import receiptLogo from '../assets/hitamputih.png';
-import { getStoreLogo } from '../lib/branding';
+import { getStoreLogo, getStoreName } from '../lib/branding';
 import { getMenuCategories } from '../lib/menuCategories';
 import { productHasSize } from '../lib/productHasSize.js';
 import { findDuplicateName, hasDuplicateNames, apiErrorMessage } from '../lib/inventory.js';
@@ -41,6 +47,8 @@ export default function Admin() {
   const [activeTab, setActiveTab] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
+  useEffect(() => watchDrawer('sidebar', setSidebarOpen), []);
+
   const [products, setProducts] = useState([]);
   const [ingredients, setIngredients] = useState([]);
   const [promos, setPromos] = useState([]);
@@ -58,7 +66,10 @@ export default function Admin() {
   const [savingUser, setSavingUser] = useState(false);
   const [settings, setSettings] = useState({});
   const [loading, setLoading] = useState(true);
-  const [catalogLoadError, setCatalogLoadError] = useState(false);
+  const [loadErrors, setLoadErrors] = useState([]);
+  const requestId = useRef(0);
+  const editingSettings = useRef(false);
+  const catalogLoadError = loadErrors.includes('daftar menu');
   const [notice, setNotice] = useState(null);
 
   // filter pencarian admin
@@ -70,8 +81,6 @@ export default function Admin() {
   const [productTypeFilter, setProductTypeFilter] = useState('all');
   const [productCategoryFilter, setProductCategoryFilter] = useState('Semua');
   const [productStockFilter, setProductStockFilter] = useState('all');
-  const [promoSearch, setPromoSearch] = useState('');
-  const [promoFilterType, setPromoFilterType] = useState('all');
   const [recipeSearch, setRecipeSearch] = useState('');
   const [recipeStatusFilter, setRecipeStatusFilter] = useState('all');
   const [ingSearch, setIngSearch] = useState('');
@@ -80,7 +89,8 @@ export default function Admin() {
 
   // form menu
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
-  const [editingProductId, setEditingProductId] = useState(null);
+  const [originalProduct, setOriginalProduct] = useState(null);
+  const editingProductId = originalProduct?.id ?? null;
   const [newProductItemType, setNewProductItemType] = useState('satuan');
   const [newProductName, setNewProductName] = useState('');
   const [newProductCategory, setNewProductCategory] = useState(CATEGORIES[0]);
@@ -101,17 +111,6 @@ export default function Admin() {
     { product_id: '', name: '', qty: 1 },
   ]);
   const [savingProduct, setSavingProduct] = useState(false);
-
-  // form promo toko
-  const [isPromoModalOpen, setIsPromoModalOpen] = useState(false);
-  const [editingPromoId, setEditingPromoId] = useState(null);
-  const [promoFormCode, setPromoFormCode] = useState('');
-  const [promoFormType, setPromoFormType] = useState('percent');
-  const [promoFormValue, setPromoFormValue] = useState('15');
-  const [promoFormMinSubtotal, setPromoFormMinSubtotal] = useState('40000');
-  const [promoFormMaxDiscount, setPromoFormMaxDiscount] = useState('15000');
-  const [promoFormActive, setPromoFormActive] = useState(true);
-  const [savingPromo, setSavingPromo] = useState(false);
 
   // form resep
   const [isRecipeModalOpen, setIsRecipeModalOpen] = useState(false);
@@ -144,7 +143,7 @@ export default function Admin() {
 
   // form pengaturan toko
   const [settingsForm, setSettingsForm] = useState({
-    store_name: 'VERSI KOPI',
+    store_name: 'Versi Kopi',
     tagline: '',
     phone: '',
     address: '',
@@ -154,6 +153,7 @@ export default function Admin() {
     receipt_footer: '',
   });
   const [savingSettings, setSavingSettings] = useState(false);
+  const settingsDisabled = savingSettings || loading || loadErrors.includes('pengaturan toko');
   const [logoDraft, setLogoDraft] = useState(null);
   const [removeLogo, setRemoveLogo] = useState(false);
   const logoInput = useRef(null);
@@ -166,96 +166,49 @@ export default function Admin() {
   const savedLogo = getStoreLogo(settings.logo_version);
   const previewLogo = previewUrl || getStoreLogo(removeLogo ? null : settings.logo_version);
 
-  const showNotice = (text, type = 'success') => {
-    setNotice({ text, type });
-    setTimeout(() => {
-      setNotice((prev) => (prev?.text === text ? null : prev));
-    }, 4000);
-  };
+  const showNotice = (text, type = 'success') => setNotice({ text, type });
 
   const loadData = useCallback(async () => {
-    try {
-      const [resProd, resIng, resPromo, resRec, resOrd, resSet, resLogs, resUsers] = await Promise.all([
-        api.get('/admin/products').then((r) => r.data).catch(() => null),
-        api.get('/ingredients').then((r) => r.data).catch(() => ({ ingredients: [] })),
-        api.get('/promos?all=1').then((r) => r.data).catch(() => []),
-        api.get('/recipes').then((r) => r.data).catch(() => ({ recipes: [] })),
-        api.get('/orders').then((r) => r.data).catch(() => ({ orders: [] })),
-        api.get('/settings').then((r) => r.data).catch(() => ({})),
-        api.get('/inventory-logs').then((r) => r.data).catch(() => ({ logs: [] })),
-        api.get('/users').then((r) => r.data).catch(() => ({ users: [] })),
-      ]);
-
-      const ingList = Array.isArray(resIng?.ingredients) ? resIng.ingredients : [];
-      setCatalogLoadError(!Array.isArray(resProd));
-      if (Array.isArray(resProd)) setProducts(resProd);
-      setIngredients(ingList);
-      setPromos(Array.isArray(resPromo) ? resPromo : []);
-      setRecipes(Array.isArray(resRec?.recipes) ? resRec.recipes : []);
-      setOrders(resOrd.orders || []);
-      setUsers(Array.isArray(resUsers?.users) ? resUsers.users : []);
-      setInventoryLogs(resLogs.logs || []);
-      setSettings(resSet || {});
-
+    const id = ++requestId.current;
+    const data = await loadPosData(api, true);
+    if (id !== requestId.current) return;
+    setLoadErrors(data.errors);
+    if (data.products) setProducts(data.products);
+    if (data.ingredients) setIngredients(data.ingredients);
+    if (data.promos) setPromos(data.promos);
+    if (data.recipes) setRecipes(data.recipes);
+    if (data.orders) setOrders(data.orders);
+    if (data.users) setUsers(data.users);
+    if (data.logs) setInventoryLogs(data.logs);
+    if (data.settings && !editingSettings.current) {
+      const store = data.settings;
+      setSettings(store);
       setSettingsForm({
-        store_name: resSet?.store_name || 'VERSI KOPI',
-        tagline: resSet?.tagline ?? '',
-        phone: resSet?.phone ?? '',
-        address: resSet?.address ?? '',
-        tax_percent: String(resSet?.tax_percent ?? '0'),
-        service_percent: String(resSet?.service_percent ?? '0'),
-        qris_merchant: resSet?.qris_merchant ?? '',
-        receipt_footer: resSet?.receipt_footer ?? '',
+        store_name: store.store_name || 'Versi Kopi',
+        tagline: store.tagline ?? '',
+        phone: store.phone ?? '',
+        address: store.address ?? '',
+        tax_percent: String(store.tax_percent ?? '0'),
+        service_percent: String(store.service_percent ?? '0'),
+        qris_merchant: store.qris_merchant ?? '',
+        receipt_footer: store.receipt_footer ?? '',
       });
-
-
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
-    loadData();
+    let mounted = true;
+    queueMicrotask(() => {
+      if (mounted) loadData();
+    });
+    return () => {
+      mounted = false;
+      requestId.current += 1;
+    };
   }, [loadData]);
 
-  // filter periode laporan penjualan
-  const isOrderInPeriod = (o) => {
-    if (reportPeriod === 'all') return true;
-    const d = new Date(o.created_at);
-    if (Number.isNaN(d.getTime())) return false;
-    const now = new Date();
-    if (reportPeriod === 'today') {
-      return (
-        d.getFullYear() === now.getFullYear() &&
-        d.getMonth() === now.getMonth() &&
-        d.getDate() === now.getDate()
-      );
-    }
-    if (reportPeriod === '7d') {
-      const start = new Date(now);
-      start.setHours(0, 0, 0, 0);
-      start.setDate(start.getDate() - 6);
-      return d >= start;
-    }
-    if (reportPeriod === 'month') {
-      return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
-    }
-    if (reportPeriod === 'custom') {
-      if (reportFrom) {
-        const fromDate = new Date(`${reportFrom}T00:00:00`);
-        if (d < fromDate) return false;
-      }
-      if (reportTo) {
-        const toDate = new Date(`${reportTo}T23:59:59`);
-        if (d > toDate) return false;
-      }
-      return true;
-    }
-    return true;
-  };
-
-  // statistik rekap penjualan dan menu terlaris
-  const periodOrders = orders.filter(isOrderInPeriod);
+  const periodOrders = orders.filter(orderPeriod(reportPeriod, reportFrom, reportTo));
   const paidOrders = periodOrders.filter((o) => (o.status || 'paid') !== 'void');
   const totalRevenue = paidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const totalOrders = paidOrders.length;
@@ -264,35 +217,9 @@ export default function Admin() {
   const cashRevenue = cashOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const qrisRevenue = qrisOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
 
-  const topMenusMap = {};
-  paidOrders.forEach((o) => {
-    let parsedItems = [];
-    if (Array.isArray(o.items)) {
-      parsedItems = o.items;
-    } else if (typeof o.items === 'string') {
-      try {
-        const arr = JSON.parse(o.items);
-        if (Array.isArray(arr)) parsedItems = arr;
-      } catch {
-        parsedItems = [];
-      }
-    }
-    parsedItems.forEach((it) => {
-      const name = (it.name || 'Menu').trim();
-      const qty = Number(it.qty || 1);
-      const rev = Number(it.unit_price || 0) * qty;
-      if (!topMenusMap[name]) {
-        topMenusMap[name] = { name, qty: 0, revenue: 0 };
-      }
-      topMenusMap[name].qty += qty;
-      topMenusMap[name].revenue += rev;
-    });
-  });
-  const topMenus = Object.values(topMenusMap)
-    .sort((a, b) => b.qty - a.qty || b.revenue - a.revenue)
-    .slice(0, 8);
+  const topMenus = topSellingMenus(paidOrders);
   const topMenuMaxQty = topMenus.length > 0 ? Math.max(1, topMenus[0].qty) : 1;
-  const satuanProducts = products.filter((p) => p.item_type !== 'paketan');
+  const satuanProducts = products.filter((p) => p.item_type !== 'paketan' && p.id !== editingProductId);
   const foodStockProducts = products.filter(
     (p) => p.item_type === 'perporsi' || (p.item_type !== 'paketan' && isFoodCategory(p.category))
   );
@@ -312,7 +239,7 @@ export default function Admin() {
   const inactiveProducts = products.filter((p) => Number(p.active) !== 1);
 
   const lockedProducts = products.filter(
-    (p) => Number(p.active) === 1 && !(Number(p.stock_m ?? p.stock) >= 1 || Number(p.stock_l ?? p.stock) >= 1)
+    (p) => Number(p.active) === 1 && p.is_locked
   );
   const warningProducts = products.filter(
     (p) =>
@@ -329,7 +256,7 @@ export default function Admin() {
     return (
       (o.code || '').toLowerCase().includes(q) ||
       (o.cashier_name || '').toLowerCase().includes(q) ||
-      (o.payment_method || '').toLowerCase().includes(q)
+      (o.payment_method || '').toLowerCase().includes(q) || paymentLabel(o.payment_method).toLowerCase().includes(q)
     );
   });
 
@@ -340,7 +267,7 @@ export default function Admin() {
     const matchType = productTypeFilter === 'all' || (productTypeFilter === 'satuan' ? pType !== 'paketan' : pType === productTypeFilter);
     const matchCat = productTypeFilter === 'paketan' || productCategoryFilter === 'Semua' || p.category === productCategoryFilter;
 
-    const isLocked = !(Number(p.stock_m ?? p.stock) >= 1 || Number(p.stock_l ?? p.stock) >= 1);
+    const isLocked = p.is_locked;
     const isWarn = !isLocked && Number(p.stock_percent ?? 100) <= 20;
     const matchStock =
       productStockFilter === 'all' || productStockFilter === 'inactive' ||
@@ -354,14 +281,6 @@ export default function Admin() {
       (p.description || '').toLowerCase().includes(q) ||
       (p.category || '').toLowerCase().includes(q);
     return matchType && matchCat && matchStock && matchSearch;
-  });
-
-  // filter promo
-  const filteredPromos = promos.filter((p) => {
-    const matchType = promoFilterType === 'all' || p.type === promoFilterType;
-    const q = promoSearch.trim().toLowerCase();
-    const matchSearch = !q || (p.code || '').toLowerCase().includes(q);
-    return matchType && matchSearch;
   });
 
   // filter resep
@@ -403,7 +322,7 @@ export default function Admin() {
 
   // kelola menu
   const openAddProductModal = (defaultType = 'satuan') => {
-    setEditingProductId(null);
+    setOriginalProduct(null);
     setNewProductItemType(defaultType);
     setNewProductName('');
     setNewProductStock('0');
@@ -415,7 +334,7 @@ export default function Admin() {
     setSavedProductPhoto(null);
     setProductPhoto(null);
     setProductPhotoError('');
-    const firstTwo = satuanProducts.slice(0, 2);
+    const firstTwo = products.filter((product) => product.item_type !== 'paketan').slice(0, 2);
     setNewProductBundleItems(
       firstTwo.length > 0
         ? firstTwo.map((p) => ({ product_id: p.id, name: p.name, qty: 1 }))
@@ -425,7 +344,7 @@ export default function Admin() {
   };
 
   const openEditProductModal = (prod) => {
-    setEditingProductId(prod.id);
+    setOriginalProduct(prod);
     setNewProductItemType(
       prod.item_type !== 'paketan' && isFoodCategory(prod.category)
         ? 'perporsi'
@@ -488,6 +407,11 @@ export default function Admin() {
     if (newProductItemType === 'perporsi' && (!Number.isInteger(Number(newProductStock)) || Number(newProductStock) < 0 || newProductStock === '')) {
       return showNotice('Stok harus berupa jumlah pcs bulat minimal 0.', 'error');
     }
+    if (newProductItemType === 'paketan' && newProductBundleItems.some((item) =>
+      !satuanProducts.some((p) => Number(p.id) === Number(item.product_id)) || !Number.isInteger(Number(item.qty)) || Number(item.qty) < 1
+    )) return showNotice('Pilih menu dan isi jumlah untuk setiap komponen paket.', 'error');
+    if (originalProduct && newProductItemType !== 'satuan' && recipes.some((recipe) => Number(recipe.product_id) === Number(editingProductId)) &&
+      !window.confirm('Perubahan jenis menu akan menghapus resep lama.')) return;
     setSavingProduct(true);
 
     const validBundleItems =
@@ -506,7 +430,7 @@ export default function Admin() {
       category: newProductItemType === 'paketan' ? 'Bundling' : newProductCategory,
       item_type: newProductItemType,
       bundle_items: validBundleItems,
-      ...(newProductItemType === 'perporsi' ? { stock: Number(newProductStock) } : !editingProductId ? { stock: 0 } : {}),
+      ...productStockUpdate(originalProduct, newProductItemType, newProductStock),
       price_m: Number(newProductPriceM),
       price_l: productHasSize({ item_type: newProductItemType }, isFoodCategory(newProductCategory)) ? Number(newProductPriceL) : Number(newProductPriceM),
       description: newProductDesc,
@@ -531,7 +455,7 @@ export default function Admin() {
       } else {
         await api.post(endpoint, payload);
       }
-      showNotice(editingProductId ? 'Data menu berhasil diperbarui.' : 'Menu baru berhasil ditambahkan.');
+      showNotice(editingProductId ? 'Data menu diperbarui.' : 'Menu baru ditambahkan.');
       setProductPhoto(null);
       setIsProductModalOpen(false);
       loadData();
@@ -574,105 +498,21 @@ export default function Admin() {
 
   const handleProductStatus = async (prod) => {
     const active = Number(prod.active) !== 1;
-    if (!active && !window.confirm(`Nonaktifkan menu "${prod.name}" dari daftar kasir?`)) return;
+    if (!active && !window.confirm(`Menu "${prod.name}" akan disembunyikan dari kasir.`)) return;
     try {
       const { data } = await api.patch(`/products/${prod.id}/status`, { active });
       setProducts((current) => current.map((p) => p.id === prod.id ? { ...p, active: Number(data.active) } : p));
       showNotice(`Menu ${prod.name} telah ${active ? 'diaktifkan' : 'dinonaktifkan'}.`);
+      loadData();
     } catch {
       showNotice('Gagal mengubah status menu.', 'error');
-    }
-  };
-
-  // kelola promo toko
-  const openAddPromoModal = () => {
-    setEditingPromoId(null);
-    setPromoFormCode('');
-    setPromoFormType('percent');
-    setPromoFormValue('15');
-    setPromoFormMinSubtotal('40000');
-    setPromoFormMaxDiscount('15000');
-    setPromoFormActive(true);
-    setIsPromoModalOpen(true);
-  };
-
-  const openEditPromoModal = (promo) => {
-    setEditingPromoId(promo.id);
-    setPromoFormCode(promo.code);
-    setPromoFormType(promo.type || 'percent');
-    setPromoFormValue(String(promo.value ?? 0));
-    setPromoFormMinSubtotal(String(promo.min_subtotal ?? 0));
-    setPromoFormMaxDiscount(String(promo.max_discount ?? 0));
-    setPromoFormActive(Boolean(promo.active));
-    setIsPromoModalOpen(true);
-  };
-
-  const handleSavePromo = async (e) => {
-    e.preventDefault();
-    if (!promoFormCode.trim()) return;
-    setSavingPromo(true);
-    const payload = {
-      code: promoFormCode.trim().toUpperCase(),
-      type: promoFormType,
-      value: Number(promoFormValue || 0),
-      min_subtotal: Number(promoFormMinSubtotal || 0),
-      max_discount: promoFormType === 'percent' ? Number(promoFormMaxDiscount || 0) : 0,
-      active: promoFormActive,
-    };
-
-    try {
-      if (editingPromoId) {
-        const { data } = await api.put(`/promos/${editingPromoId}`, payload);
-        showNotice(data.message || 'Promo toko berhasil diperbarui.');
-      } else {
-        const { data } = await api.post('/promos', payload);
-        showNotice(data.message || 'Promo toko baru berhasil ditambahkan.');
-      }
-      setIsPromoModalOpen(false);
-      loadData();
-    } catch (err) {
-      const msg =
-        err.response?.data?.message ||
-        Object.values(err.response?.data?.errors || {})[0]?.[0] ||
-        'Gagal menyimpan promo toko.';
-      showNotice(msg, 'error');
-    } finally {
-      setSavingPromo(false);
-    }
-  };
-
-  const handleTogglePromoActive = async (promo) => {
-    try {
-      await api.put(`/promos/${promo.id}`, {
-        code: promo.code,
-        type: promo.type,
-        value: Number(promo.value),
-        min_subtotal: Number(promo.min_subtotal),
-        max_discount: Number(promo.max_discount || 0),
-        active: !promo.active,
-      });
-      showNotice(`Promo ${promo.code} ${!promo.active ? 'diaktifkan' : 'dinonaktifkan'}.`);
-      loadData();
-    } catch {
-      showNotice('Gagal mengubah status promo.', 'error');
-    }
-  };
-
-  const handleDeletePromo = async (promo) => {
-    if (!window.confirm(`Hapus kode promo "${promo.code}" secara permanen?`)) return;
-    try {
-      await api.delete(`/promos/${promo.id}`);
-      showNotice(`Promo ${promo.code} berhasil dihapus.`);
-      loadData();
-    } catch {
-      showNotice('Gagal menghapus promo.', 'error');
     }
   };
 
   // kelola resep
   const openRecipeModalForProduct = (prodId) => {
     const targetId = Number(prodId || recipeProducts[0]?.id || 0);
-    if (!recipeProducts.some((p) => Number(p.id) === targetId)) return showNotice('Pilih menu berbasis resep, bukan Per Porsi atau paketan.', 'error');
+    if (!recipeProducts.some((p) => Number(p.id) === targetId)) return showNotice('Pilih menu satuan yang menggunakan resep.', 'error');
     setRecipeProductId(targetId);
 
     const existing = recipes.find((r) => Number(r.product_id) === targetId);
@@ -681,7 +521,7 @@ export default function Admin() {
       setRecipePrepTime(existing.prep_time || '2 Menit');
       setRecipeIngredients(
         existing.ingredients?.length > 0
-          ? existing.ingredients.map((i) => ({ ...i }))
+          ? recipeRows(existing.ingredients)
           : [{ name: '', amount_m: '', amount_l: '', unit: 'ml' }]
       );
       setRecipeSteps(existing.steps || '');
@@ -708,7 +548,7 @@ export default function Admin() {
       setRecipePrepTime(existing.prep_time || '2 Menit');
       setRecipeIngredients(
         existing.ingredients?.length > 0
-          ? existing.ingredients.map((i) => ({ ...i }))
+          ? recipeRows(existing.ingredients)
           : [{ name: '', amount_m: '', amount_l: '', unit: 'ml' }]
       );
       setRecipeSteps(existing.steps || '');
@@ -737,15 +577,15 @@ export default function Admin() {
 
   const handleSaveRecipe = async (e) => {
     e.preventDefault();
-    if (duplicateRecipe) return showNotice('Resep sudah ada. Gunakan Ubah Resep pada menu yang sudah ada.', 'error');
+    if (duplicateRecipe) return showNotice('Resep sudah ada. Pilih Ubah resep untuk mengeditnya.', 'error');
     if (duplicateRecipeIngredients) return showNotice('Bahan sudah ada dalam resep. Gabungkan takaran pada satu baris.', 'error');
     if (!recipeProducts.some((p) => Number(p.id) === Number(recipeProductId))) return showNotice('Menu ini tidak menggunakan resep.', 'error');
     const validIngredients = recipeIngredients.filter(
       (i) => i.name.trim() && i.amount_m.toString().trim() && i.amount_l.toString().trim()
     );
 
-    if (!recipeProductId || validIngredients.length === 0) {
-      showNotice('Pilih produk dan isi minimal satu bahan beserta takaran M & L.', 'error');
+    if (!recipeProductId || validIngredients.length === 0 || validIngredients.length !== recipeIngredients.length) {
+      showNotice('Isi nama dan takaran M serta L di setiap baris bahan.', 'error');
       return;
     }
 
@@ -755,11 +595,11 @@ export default function Admin() {
         product_id: Number(recipeProductId),
         ...(editingRecipeId ? { recipe_id: editingRecipeId } : {}),
         prep_time: recipePrepTime,
-        ingredients: validIngredients,
+        ingredients: recipeRows(validIngredients),
         steps: recipeSteps,
         barista_note: recipeNote,
       });
-      showNotice(data.message || 'Resep berhasil disimpan.');
+      showNotice(data.message || 'Resep disimpan.');
       setIsRecipeModalOpen(false);
       loadData();
     } catch (err) {
@@ -771,10 +611,10 @@ export default function Admin() {
   };
 
   const handleDeleteRecipe = async (productId, productName) => {
-    if (!window.confirm(`Hapus resep untuk menu "${productName}"?`)) return;
+    if (!window.confirm(`Resep "${productName}" akan dihapus.`)) return;
     try {
       await api.delete(`/recipes/${productId}`);
-      showNotice(`Resep ${productName} berhasil dihapus.`);
+      showNotice(`Resep ${productName} dihapus.`);
       loadData();
     } catch {
       showNotice('Gagal menghapus resep.', 'error');
@@ -784,7 +624,7 @@ export default function Admin() {
   // kelola stok bahan gudang
   const handleRestockIngredient = async (e) => {
     e?.preventDefault();
-    if (duplicateIngredient) return showNotice('Bahan sudah ada. Pilih bahan yang sudah ada untuk restock.', 'error');
+    if (duplicateIngredient) return showNotice('Bahan sudah ada. Pilih bahan yang tersedia untuk menambah stok.', 'error');
     if (!restockIngName.trim() || !restockIngAmount || Number(restockIngAmount) <= 0) {
       showNotice('Masukkan nama bahan dan jumlah stok (gr/ml) yang valid.', 'error');
       return;
@@ -800,10 +640,11 @@ export default function Admin() {
         note:
           restockIngNote.trim() ||
           (restockActionMode === 'set'
-            ? `Atur kapasitas penuh 100% bahan ${restockIngName}`
+            ? `Atur kapasitas bahan ${restockIngName}`
             : `Tambah stok bahan ${restockIngName} ke gudang`),
       });
-      showNotice(data.message || `Stok bahan ${restockIngName} berhasil diperbarui.`);
+      showNotice(data.message || `Stok bahan ${restockIngName} diperbarui.`);
+      if (!restockIngredientId) setRestockIngName('');
       setRestockIngAmount('');
       setRestockIngNote('');
       loadData();
@@ -852,10 +693,10 @@ export default function Admin() {
         note:
           restockFoodNote.trim() ||
           (restockFoodMode === 'set'
-            ? `Atur kapasitas penuh 100% ${target.name} (${qty} pcs)`
+            ? `Atur kapasitas ${target.name} (${qty} pcs)`
             : `Tambah stok ${target.name} (+${qty} pcs)`),
       });
-      showNotice(data.message || `Stok ${target.name} berhasil diperbarui.`);
+      showNotice(data.message || `Stok ${target.name} diperbarui.`);
       setRestockFoodQty('');
       setRestockFoodNote('');
       loadData();
@@ -868,65 +709,58 @@ export default function Admin() {
 
   // hapus bahan baku gudang
   const handleDeleteIngredient = async (ing) => {
-    if (!window.confirm(`Hapus bahan "${ing.name}" dari gudang?`)) return;
+    if (!window.confirm(`Bahan "${ing.name}" akan dihapus dari gudang.`)) return;
     try {
       const { data } = await api.delete(`/ingredients/${ing.id}`);
-      showNotice(data.message || 'Bahan baku berhasil dihapus.');
+      if (String(ing.id) === restockIngredientId) {
+        setRestockIngredientId('');
+        setRestockIngName('');
+        setRestockIngAmount('');
+        setRestockIngNote('');
+      }
+      showNotice(data.message || 'Bahan baku dihapus.');
       loadData();
     } catch (err) {
-      showNotice(err.response?.data?.message || 'Gagal menghapus bahan baku.', 'error');
+      showNotice(apiErrorMessage(err, 'Gagal menghapus bahan baku.'), 'error');
     }
   };
 
   // hapus menu permanen
   const handleDeleteProduct = async (product) => {
-    if (!window.confirm(`Hapus permanen menu "${product.name}"? Resep menu ini juga akan ikut terhapus.`)) return;
+    if (!window.confirm(`Menu "${product.name}" dan resepnya akan dihapus permanen.`)) return;
     try {
       const { data } = await api.delete(`/products/${product.id}`);
-      showNotice(data.message || 'Menu berhasil dihapus.');
+      showNotice(data.message || 'Menu dihapus.');
       loadData();
     } catch (err) {
-      showNotice(err.response?.data?.message || 'Gagal menghapus menu.', 'error');
+      showNotice(apiErrorMessage(err, 'Gagal menghapus menu.'), 'error');
     }
   };
 
   // batalkan transaksi dan kembalikan stok
   const handleVoidOrder = async (order) => {
-    if (!window.confirm(`Batalkan transaksi ${order.code}? Stok bahan baku akan dikembalikan ke gudang.`)) return;
+    if (!window.confirm(`Transaksi ${order.code} akan dibatalkan dan stok dikembalikan ke gudang.`)) return;
     try {
       const { data } = await api.post(`/orders/${order.id}/void`);
-      showNotice(data.message || 'Transaksi berhasil dibatalkan.');
+      showNotice(data.message || 'Transaksi dibatalkan.');
       loadData();
     } catch (err) {
-      showNotice(err.response?.data?.message || 'Gagal membatalkan transaksi.', 'error');
+      showNotice(apiErrorMessage(err, 'Gagal membatalkan transaksi.'), 'error');
     }
   };
 
   // export laporan transaksi ke csv
   const handleExportOrdersCsv = () => {
     if (filteredDashOrders.length === 0) {
-      showNotice('Belum ada data transaksi untuk diexport.', 'error');
+      showNotice('Belum ada data transaksi untuk diekspor.', 'error');
       return;
     }
-    const headers = ['Kode Order', 'Waktu', 'Kasir', 'Metode', 'Status', 'Subtotal', 'Diskon', 'Total'];
-    const rows = filteredDashOrders.map((o) => [
-      o.code || '',
-      new Date(o.created_at).toLocaleString('id-ID'),
-      o.cashier_name || '',
-      (o.payment_method || '').toUpperCase(),
-      (o.status || 'paid').toUpperCase(),
-      Number(o.subtotal || 0),
-      Number(o.discount || 0),
-      Number(o.total || 0),
-    ]);
-    const csv = [headers, ...rows]
-      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))
-      .join('\n');
+    const csv = orderCsv(filteredDashOrders);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `laporan-versikopi-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `laporan-versikopi-${storeDate()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -952,10 +786,10 @@ export default function Admin() {
       };
       if (editingUserId) {
         const { data } = await api.put(`/users/${editingUserId}`, payload);
-        showNotice(data.message || 'Akun berhasil diperbarui.');
+        showNotice(data.message || 'Akun diperbarui.');
       } else {
         const { data } = await api.post('/users', payload);
-        showNotice(data.message || 'Akun berhasil ditambahkan.');
+        showNotice(data.message || 'Akun ditambahkan.');
       }
       resetUserForm();
       loadData();
@@ -968,10 +802,10 @@ export default function Admin() {
   };
 
   const handleDeleteUser = async (u) => {
-    if (!window.confirm(`Hapus akun "${u.name}" (${u.email})?`)) return;
+    if (!window.confirm(`Akun ${u.name} (${u.email}) akan dihapus.`)) return;
     try {
       const { data } = await api.delete(`/users/${u.id}`);
-      showNotice(data.message || 'Akun berhasil dihapus.');
+      showNotice(data.message || 'Akun dihapus.');
       loadData();
     } catch (err) {
       showNotice(err.response?.data?.message || 'Gagal menghapus akun.', 'error');
@@ -993,6 +827,7 @@ export default function Admin() {
 
   const handleSaveSettings = async (e) => {
     e.preventDefault();
+    if (settingsDisabled) return;
     setSavingSettings(true);
     try {
       const payload = {
@@ -1013,11 +848,12 @@ export default function Admin() {
       } else {
         result = await api.put('/settings', payload);
       }
+      editingSettings.current = false;
       setSettings(result.data.settings);
       setLogoDraft(null);
       setRemoveLogo(false);
       if (logoInput.current) logoInput.current.value = '';
-      showNotice('Pengaturan toko berhasil disimpan.');
+      showNotice('Pengaturan toko disimpan.');
     } catch (err) {
       const msg = err.response?.data?.errors?.logo
         ? 'Logo harus berupa PNG, JPG, atau WebP, maksimal 1 MB dan 1600 × 1600 piksel.'
@@ -1040,8 +876,7 @@ export default function Admin() {
             <IconAlert size={18} />
           </span>
           <div>
-            <strong>Peringatan Stok Bahan Baku</strong>
-            <p>Stok bahan baku</p>
+            <strong>Peringatan stok</strong>
           </div>
           {activeTab !== 'restock' && (
             <button
@@ -1050,7 +885,7 @@ export default function Admin() {
               style={{ marginLeft: 'auto' }}
               onClick={() => setActiveTab('restock')}
             >
-              Isi Ulang Bahan Gudang
+              Isi ulang bahan
             </button>
           )}
         </div>
@@ -1058,7 +893,7 @@ export default function Admin() {
         <div className="stock-alert-groups">
           {alertIngredients.length > 0 && (
             <div className="stock-alert-group raw">
-              <span className="stock-alert-label">Bahan Baku Gudang Menipis / Kritis (gr / ml)</span>
+              <span className="stock-alert-label">Bahan yang perlu diisi ulang (gr / ml)</span>
               <div className="stock-alert-pills">
                 {alertIngredients.map((ing) => (
                   <span
@@ -1076,7 +911,7 @@ export default function Admin() {
           {lockedProducts.length > 0 && (
             <div className="stock-alert-group locked">
               <span className="stock-alert-label">
-                <IconLock size={13} /> Menu Terkunci di Kasir (Tidak cukup 1 porsi)
+                <IconLock size={13} /> Menu terkunci di Kasir (Tidak cukup 1 porsi)
               </span>
               <div className="stock-alert-pills">
                 {lockedProducts.map((p) => (
@@ -1091,7 +926,7 @@ export default function Admin() {
 
           {warningProducts.length > 0 && (
             <div className="stock-alert-group warning">
-              <span className="stock-alert-label">Menu Peringatan Menipis (≤ 20%)</span>
+              <span className="stock-alert-label">Menu dengan stok menipis (≤ 20%)</span>
               <div className="stock-alert-pills">
                 {warningProducts.map((p) => (
                   <span key={p.id} className="stock-alert-pill is-warning">
@@ -1116,13 +951,13 @@ export default function Admin() {
       />
 
       {/* sidebar admin */}
-      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
+      <aside id="admin-sidebar" className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
         <div className="sidebar-brand">
           <div className="logo-ring small">
             <img src={savedLogo} alt="" />
           </div>
           <div className="sidebar-brand-text">
-            <strong>{settings.store_name || 'VERSI KOPI'}</strong>
+            <strong>{getStoreName(settings.store_name)}</strong>
             <small>Administrator</small>
           </div>
           <button
@@ -1131,7 +966,7 @@ export default function Admin() {
             aria-label="Tutup menu"
             onClick={() => setSidebarOpen(false)}
           >
-            ✕
+            ×
           </button>
         </div>
 
@@ -1160,7 +995,7 @@ export default function Admin() {
             <span className="nav-icon">
               <IconCup size={18} />
             </span>
-            <span>Kelola Menu</span>
+            <span>Kelola menu</span>
             <span className="nav-badge">{products.length}</span>
           </button>
           <button
@@ -1174,7 +1009,7 @@ export default function Admin() {
             <span className="nav-icon">
               <IconTag size={18} />
             </span>
-            <span>Promo Toko</span>
+            <span>Promo toko</span>
             <span className="nav-badge">{promos.length}</span>
           </button>
           <button
@@ -1188,7 +1023,7 @@ export default function Admin() {
             <span className="nav-icon">
               <IconBook size={18} />
             </span>
-            <span>Resep & Takaran</span>
+            <span>Resep dan takaran</span>
             <span className="nav-badge">{recipes.length}</span>
           </button>
           <button
@@ -1202,7 +1037,7 @@ export default function Admin() {
             <span className="nav-icon">
               <IconBox size={18} />
             </span>
-            <span>Stok Bahan Gudang</span>
+            <span>Stok gudang</span>
             {(lockedProducts.length > 0 || warningProducts.length > 0 || alertIngredients.length > 0) && (
               <span className="nav-badge">{ingredients.length}</span>
             )}
@@ -1218,7 +1053,7 @@ export default function Admin() {
             <span className="nav-icon">
               <IconReceipt size={18} />
             </span>
-            <span>Kelola Akun</span>
+            <span>Kelola akun</span>
             <span className="nav-badge">{users.length}</span>
           </button>
           <button
@@ -1232,13 +1067,13 @@ export default function Admin() {
             <span className="nav-icon">
               <IconSettings size={18} />
             </span>
-            <span>Pengaturan Toko</span>
+            <span>Pengaturan toko</span>
           </button>
         </nav>
 
         <div className="sidebar-foot">
           <button className="btn btn-ghost btn-block btn-sm" onClick={logout}>
-            Keluar Sesi
+            Keluar
           </button>
         </div>
       </aside>
@@ -1249,6 +1084,8 @@ export default function Admin() {
             type="button"
             className="hamburger"
             aria-label="Buka navigasi"
+            aria-expanded={sidebarOpen}
+            aria-controls="admin-sidebar"
             onClick={() => setSidebarOpen(true)}
           >
             <span />
@@ -1258,35 +1095,31 @@ export default function Admin() {
           <div className="topbar-title">
             <h1>
               {activeTab === 'dashboard'
-                ? 'Ringkasan Operasional'
+                ? 'Ringkasan penjualan'
                 : activeTab === 'products'
-                ? 'Kelola Menu'
+                ? 'Kelola menu'
                 : activeTab === 'promos'
-                ? 'Promo Toko'
+                ? 'Promo toko'
                 : activeTab === 'recipes'
-                ? 'Resep & Takaran'
+                ? 'Resep dan takaran'
                 : activeTab === 'restock'
-                ? 'Stok Bahan Baku'
+                ? 'Stok bahan baku'
                 : activeTab === 'users'
-                ? 'Kelola Akun'
-                : 'Pengaturan Toko'}
+                ? 'Kelola akun'
+                : 'Pengaturan toko'}
             </h1>
-            {activeTab !== 'products' && <p>Stok bahan baku</p>}
           </div>
         </header>
 
-        {notice && (
-          <div className="toast-root">
-            <div className={`toast ${notice.type}`}>
-              <div className="toast-content">
-                <strong>{notice.type === 'error' ? 'Perhatian' : 'Berhasil'}</strong>
-                <small>{notice.text}</small>
-              </div>
-            </div>
-          </div>
-        )}
+        <Notice notice={notice} onDismiss={setNotice} />
 
         <div className="view">
+          {loadErrors.length > 0 && (
+            <div className="card card-pad" role="alert">
+              <p>Gagal memuat {loadErrors.join(', ')}. Data yang tampil bisa belum lengkap.</p>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={loadData}>Coba lagi</button>
+            </div>
+          )}
           {/* ringkasan operasional */}
           {activeTab === 'dashboard' && (
             <div>
@@ -1296,11 +1129,11 @@ export default function Admin() {
               <div className="filter-bar" style={{ marginBottom: '18px' }}>
                 <div className="chips">
                   {[
-                    { id: 'all', label: 'Semua Waktu' },
-                    { id: 'today', label: 'Hari Ini' },
-                    { id: '7d', label: '7 Hari Terakhir' },
-                    { id: 'month', label: 'Bulan Ini' },
-                    { id: 'custom', label: 'Pilih Tanggal' },
+                    { id: 'all', label: 'Semua waktu' },
+                    { id: 'today', label: 'Hari ini' },
+                    { id: '7d', label: '7 Hari terakhir' },
+                    { id: 'month', label: 'Bulan ini' },
+                    { id: 'custom', label: 'Pilih tanggal' },
                   ].map((p) => (
                     <button
                       key={p.id}
@@ -1313,11 +1146,12 @@ export default function Admin() {
                   ))}
                 </div>
                 {reportPeriod === 'custom' && (
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div className="report-dates">
                     <input
                       type="date"
                       className="input"
-                      style={{ width: 'auto', padding: '7px 10px' }}
+                      aria-label="Tanggal mulai laporan"
+                      max={reportTo || undefined}
                       value={reportFrom}
                       onChange={(e) => setReportFrom(e.target.value)}
                     />
@@ -1325,7 +1159,8 @@ export default function Admin() {
                     <input
                       type="date"
                       className="input"
-                      style={{ width: 'auto', padding: '7px 10px' }}
+                      aria-label="Tanggal akhir laporan"
+                      min={reportFrom || undefined}
                       value={reportTo}
                       onChange={(e) => setReportTo(e.target.value)}
                     />
@@ -1339,10 +1174,10 @@ export default function Admin() {
                     <span className="stat-icon">
                       <IconWallet size={16} />
                     </span>
-                    <span className="stat-label">Total Omzet</span>
+                    <span className="stat-label">Total omzet</span>
                   </div>
                   <div className="stat-value">Rp {totalRevenue.toLocaleString('id-ID')}</div>
-                  <div className="stat-sub">Dari {totalOrders} transaksi sukses</div>
+                  <div className="stat-sub">Dari {totalOrders} transaksi lunas</div>
                 </div>
 
                 <div className="stat-card">
@@ -1350,7 +1185,7 @@ export default function Admin() {
                     <span className="stat-icon">
                       <IconReceipt size={16} />
                     </span>
-                    <span className="stat-label">Tunai (Cash)</span>
+                    <span className="stat-label">Tunai</span>
                   </div>
                   <div className="stat-value">Rp {cashRevenue.toLocaleString('id-ID')}</div>
                   <div className="stat-sub">{cashOrders.length} transaksi tunai</div>
@@ -1372,7 +1207,7 @@ export default function Admin() {
                     <span className="stat-icon">
                       <IconAlert size={16} />
                     </span>
-                    <span className="stat-label">Peringatan / Terkunci</span>
+                    <span className="stat-label">Stok menipis atau habis</span>
                   </div>
                   <div className="stat-value">
                     {warningProducts.length} / {lockedProducts.length}
@@ -1387,14 +1222,14 @@ export default function Admin() {
               <div className="card" style={{ marginBottom: '20px' }}>
                 <div className="card-head">
                   <div>
-                    <h3>Menu Terlaris</h3>
+                    <h3>Menu terlaris</h3>
                     <p>Urutan menu dengan penjualan terbanyak pada periode terpilih</p>
                   </div>
                 </div>
                 <div className="card-pad">
                   {topMenus.length === 0 ? (
                     <div className="empty">
-                      <strong>Belum Ada Data Penjualan</strong>
+                      <strong>Belum ada penjualan</strong>
                       <p>Belum ada transaksi pada periode yang dipilih.</p>
                     </div>
                   ) : (
@@ -1403,7 +1238,7 @@ export default function Admin() {
                         <div key={item.name} style={{ display: 'grid', gap: '6px' }}>
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                              <span className={`badge ${idx === 0 ? 'badge-amber' : 'badge-brown'}`}>#{idx + 1}</span>
+                              <span className={`badge ${idx === 0 ? 'badge-amber' : 'badge-brown'}`}>{idx + 1}</span>
                               <strong style={{ color: 'var(--coffee-900)', fontSize: '13.5px' }}>{item.name}</strong>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '12.5px' }}>
@@ -1430,35 +1265,35 @@ export default function Admin() {
 
               {/* transaksi terbaru */}
               <div className="card">
-                <div className="card-head" style={{ flexWrap: 'wrap', gap: '16px' }}>
+                <div className="card-head">
                   <div>
-                    <h3>Transaksi Kasir Terbaru</h3>
+                    <h3>Transaksi terbaru</h3>
                     <p>Cari atau pantau catatan penjualan yang masuk ke sistem</p>
                   </div>
-                  <div className="head-action" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-                    <div className="search-box" style={{ minWidth: '240px' }}>
+                  <div className="head-action admin-search-actions">
+                    <div className="search-box">
                       <IconSearch size={16} />
                       <input
                         type="text"
-                        placeholder="Cari kode order, kasir, metode..."
+                        placeholder="Cari nomor pesanan, kasir, atau metode pembayaran"
                         value={dashOrderSearch}
                         onChange={(e) => setDashOrderSearch(e.target.value)}
                       />
                       {dashOrderSearch && (
-                        <button type="button" className="search-clear" onClick={() => setDashOrderSearch('')}>
-                          ✕
+                        <button type="button" className="search-clear" aria-label="Hapus pencarian" onClick={() => setDashOrderSearch('')}>
+                          ×
                         </button>
                       )}
                     </div>
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={handleExportOrdersCsv}>
-                      Export CSV
+                    <button type="button" className="btn btn-secondary btn-sm" disabled={loading || loadErrors.includes('transaksi')} onClick={handleExportOrdersCsv}>
+                      Ekspor CSV
                     </button>
                   </div>
                 </div>
                 <div className="recent-orders">
                   {filteredDashOrders.length === 0 ? (
                     <div className="empty">
-                      <strong>Transaksi Tidak Ditemukan</strong>
+                      <strong>Transaksi tidak ditemukan</strong>
                       <p>Belum ada data transaksi yang cocok dengan pencarian.</p>
                     </div>
                   ) : (
@@ -1467,11 +1302,11 @@ export default function Admin() {
                       return (
                         <div key={o.id} className="recent-order" style={isVoid ? { opacity: 0.6 } : undefined}>
                           <span className="ro-code">
-                            {o.code} {isVoid && <span className="badge badge-red">VOID</span>}
+                            {o.code} {isVoid && <span className="badge badge-red">Dibatalkan</span>}
                           </span>
-                          <span className="ro-time">{new Date(o.created_at).toLocaleString('id-ID')}</span>
+                          <span className="ro-time">{formatStoreTime(o.created_at)}</span>
                           <span className={`method-chip ${o.payment_method === 'cash' ? 'method-cash' : 'method-qris'}`}>
-                            {o.payment_method?.toUpperCase()}
+                            {paymentLabel(o.payment_method)}
                           </span>
                           <span className="ro-total" style={isVoid ? { textDecoration: 'line-through' } : undefined}>
                             Rp {Number(o.total).toLocaleString('id-ID')}
@@ -1482,7 +1317,7 @@ export default function Admin() {
                               className="btn btn-danger btn-sm"
                               onClick={() => handleVoidOrder(o)}
                             >
-                              Void
+                              Batalkan
                             </button>
                           )}
                         </div>
@@ -1498,23 +1333,20 @@ export default function Admin() {
           {activeTab === 'products' && (
             <div>
               <div className="section-head">
-                <div>
-
-                </div>
                 <div className="head-action" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                   <button
                     type="button"
                     className="btn btn-secondary"
                     onClick={() => openAddProductModal('paketan')}
                   >
-                    + Buat Menu Paketan
+                    Buat menu paketan
                   </button>
                   <button
                     type="button"
                     className="btn btn-primary"
                     onClick={() => openAddProductModal('satuan')}
                   >
-                    + Tambah Menu Satuan
+                    Tambah menu satuan
                   </button>
                 </div>
               </div>
@@ -1528,7 +1360,7 @@ export default function Admin() {
                       className={`pos-seg-btn ${productTypeFilter === 'all' ? 'active' : ''}`}
                       onClick={() => showMenuList()}
                     >
-                      <span>Semua Menu</span>
+                      <span>Semua menu</span>
                       <em className="pos-seg-count">{visibleProducts.length}</em>
                     </button>
                     <button
@@ -1537,7 +1369,7 @@ export default function Admin() {
                       onClick={() => setProductTypeFilter('satuan')}
                     >
                       <IconCup size={15} />
-                      <span>Menu Satuan</span>
+                      <span>Menu satuan</span>
                       <em className="pos-seg-count">{visibleProducts.filter((p) => p.item_type !== 'paketan').length}</em>
                     </button>
                     <button
@@ -1546,7 +1378,7 @@ export default function Admin() {
                       onClick={() => setProductTypeFilter('paketan')}
                     >
                       <IconLayers size={15} />
-                      <span>Menu Paketan</span>
+                      <span>Menu paketan</span>
                       <em className="pos-seg-count">{visibleProducts.filter((p) => p.item_type === 'paketan').length}</em>
                     </button>
                   </div>
@@ -1555,13 +1387,13 @@ export default function Admin() {
                     <IconSearch size={16} />
                     <input
                       type="text"
-                      placeholder="Cari nama menu atau deskripsi..."
+                      placeholder="Cari nama menu atau deskripsi"
                       value={productSearch}
                       onChange={(e) => setProductSearch(e.target.value)}
                     />
                     {productSearch && (
-                      <button type="button" className="search-clear" onClick={() => setProductSearch('')}>
-                        ✕
+                      <button type="button" className="search-clear" aria-label="Hapus pencarian" onClick={() => setProductSearch('')}>
+                        ×
                       </button>
                     )}
                   </div>
@@ -1575,7 +1407,7 @@ export default function Admin() {
                       className={`pos-cat-pill ${productCategoryFilter === cat ? 'active' : ''}`}
                       onClick={() => setProductCategoryFilter(cat)}
                     >
-                      {cat === 'Semua' ? 'Semua Kategori' : cat}
+                      {cat === 'Semua' ? 'Semua kategori' : cat}
                     </button>
                   ))}
                   <button
@@ -1584,7 +1416,7 @@ export default function Admin() {
                     aria-pressed={productStockFilter === 'inactive'}
                     onClick={() => showMenuList(productStockFilter === 'inactive' ? 'all' : 'inactive')}
                   >
-                    Menu Nonaktif ({inactiveProducts.length})
+                    Menu nonaktif ({inactiveProducts.length})
                   </button>
                   <button
                     type="button"
@@ -1603,19 +1435,13 @@ export default function Admin() {
                 </div>
               </div>
 
-              {catalogLoadError && (
-                <div className="card card-pad" role="alert">
-                  <p>Daftar menu gagal dimuat.</p>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={loadData}>Coba Lagi</button>
-                </div>
-              )}
               {loading ? (
-                <p>Memuat daftar menu...</p>
+                <p>Memuat daftar menu</p>
               ) : !catalogLoadError && filteredAdminProducts.length === 0 ? (
                 <div className="card card-pad">
                   <div className="empty">
-                    <strong>{productStockFilter === 'inactive' && inactiveProducts.length === 0 ? 'Tidak Ada Menu Nonaktif' : 'Menu Tidak Ditemukan'}</strong>
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => showMenuList()}>Lihat Semua Menu</button>
+                    <strong>{productStockFilter === 'inactive' && inactiveProducts.length === 0 ? 'Tidak ada menu nonaktif' : 'Menu tidak ditemukan'}</strong>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => showMenuList()}>Lihat semua menu</button>
                   </div>
                 </div>
               ) : (
@@ -1623,7 +1449,7 @@ export default function Admin() {
                   {filteredAdminProducts.map((p) => {
                     const hasRecipe = recipes.some((r) => Number(r.product_id) === Number(p.id));
                     const pct = Number(p.stock_percent ?? 100);
-                    const isLocked = !(Number(p.stock_m ?? p.stock) >= 1 || Number(p.stock_l ?? p.stock) >= 1);
+                    const isLocked = p.is_locked;
                     const isWarning = !isLocked && pct <= 20;
 
                     return (
@@ -1650,7 +1476,7 @@ export default function Admin() {
                               <span
                                 className={`badge ${p.item_type === 'paketan' ? 'badge-amber' : 'badge-brown'}`}
                               >
-                                {p.item_type === 'paketan' ? 'Paketan' : `${p.item_type === 'perporsi' ? 'Per Pcs' : 'Satuan'} • ${p.category}`}
+                                {p.item_type === 'paketan' ? 'Paketan' : `${p.item_type === 'perporsi' ? 'Per pcs' : 'Satuan'} • ${p.category}`}
                               </span>
                               <span
                                 className={`badge ${
@@ -1658,10 +1484,10 @@ export default function Admin() {
                                 }`}
                               >
                                 {Number(p.active) !== 1 ? 'Nonaktif' : isLocked
-                                  ? p.item_type === 'perporsi' ? 'Stok Habis (0 pcs)' : 'Terkunci (Tidak cukup 1 porsi)'
+                                  ? p.item_type === 'perporsi' ? 'Stok habis (0 pcs)' : 'Terkunci (Tidak cukup 1 porsi)'
                                   : isWarning
                                   ? 'Menipis (≤20%)'
-                                  : p.item_type === 'perporsi' ? 'Stok Pcs Aman' : 'Stok Bahan Aman'}
+                                  : p.item_type === 'perporsi' ? 'Stok tersedia' : 'Bahan tersedia'}
                               </span>
                             </div>
                             <h3 className="admin-menu-title">{p.name}</h3>
@@ -1673,7 +1499,7 @@ export default function Admin() {
                           <div className="admin-menu-stat-box">
                             <small>
                               {p.item_type === 'paketan'
-                                ? 'Harga Paket'
+                                ? 'Harga paket'
                                 : isFoodCategory(p.category) || p.item_type === 'perporsi'
                                 ? 'Harga per Pcs'
                                 : 'Harga (Regular M / Large L)'}
@@ -1689,7 +1515,7 @@ export default function Admin() {
                             </strong>
                           </div>
                           <div className="admin-menu-stat-box">
-                            <small>{p.item_type === 'perporsi' ? 'Stok Makanan (pcs)' : 'Kapasitas Porsi Gudang'}</small>
+                            <small>{p.item_type === 'perporsi' ? 'Stok makanan (pcs)' : 'Kapasitas porsi gudang'}</small>
                             <strong className={isLocked ? 'text-red' : isWarning ? 'text-amber' : 'text-green'}>
                               {productHasSize(p, isFoodCategory(p.category))
                                 ? `Bisa dibuat: ${p.stock_m ?? p.stock} porsi M / ${p.stock_l ?? p.stock} porsi L (${pct}%)`
@@ -1725,18 +1551,18 @@ export default function Admin() {
                               ))}
                             </div>
                           ) : p.item_type === 'perporsi' ? (
-                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => openFoodRestock(p, 'add')}>+ Restock Pcs</button>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => openFoodRestock(p, 'add')}>Tambah stok</button>
                           ) : (
                             <button
                               type="button"
                               className={`btn btn-sm ${hasRecipe ? 'btn-soft' : 'btn-secondary'}`}
                               onClick={() => openRecipeModalForProduct(p.id)}
                             >
-                              {hasRecipe ? 'Takaran gr/ml' : '+ Buat Resep'}
+                              {hasRecipe ? 'Takaran gr/ml' : 'Buat resep'}
                             </button>
                           )}
 
-                          <div className="admin-menu-actions" style={{ flexWrap: 'wrap' }}>
+                          <div className="admin-menu-actions">
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
@@ -1768,116 +1594,17 @@ export default function Admin() {
             </div>
           )}
 
-          {/* kelola promo toko */}
-          {activeTab === 'promos' && (
-            <div>
-              <div className="section-head">
-                <div>
-
-                  <p>Buat kode promo diskon persentase (%) maupun potongan harga tetap (Rp) untuk kasir.</p>
-                </div>
-                <div className="head-action">
-                  <button type="button" className="btn btn-primary" onClick={openAddPromoModal}>
-                    + Tambah Promo Toko
-                  </button>
-                </div>
-              </div>
-
-              <div className="filter-bar">
-                <div className="search-box">
-                  <IconSearch size={16} />
-                  <input
-                    type="text"
-                    placeholder="Cari kode promo (misal: NGOPI15, HEMAT10K)..."
-                    value={promoSearch}
-                    onChange={(e) => setPromoSearch(e.target.value)}
-                  />
-                  {promoSearch && (
-                    <button type="button" className="search-clear" onClick={() => setPromoSearch('')}>
-                      ✕
-                    </button>
-                  )}
-                </div>
-                <div className="chips">
-                  {[
-                    { id: 'all', label: 'Semua Promo' },
-                    { id: 'percent', label: 'Diskon Persen (%)' },
-                    { id: 'fixed', label: 'Potongan Harga (Rp)' },
-                  ].map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      className={`chip ${promoFilterType === t.id ? 'active' : ''}`}
-                      onClick={() => setPromoFilterType(t.id)}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {filteredPromos.length === 0 ? (
-                <div className="card card-pad">
-                  <div className="empty">
-                    <strong>Promo Tidak Ditemukan</strong>
-                    <p>Klik "+ Tambah Promo Toko" di kanan atas untuk membuat voucher baru.</p>
-                  </div>
-                </div>
-              ) : (
-                <div className="promo-grid">
-                  {filteredPromos.map((p) => (
-                    <div key={p.id} className={`promo-card ${!p.active ? 'promo-inactive' : ''}`}>
-                      <span className={`promo-stamp ${!p.active ? 'off' : ''}`}>
-                        {p.active ? 'Aktif' : 'Nonaktif'}
-                      </span>
-                      <span className="promo-code">{p.code}</span>
-                      <div className="promo-value">
-                        {p.type === 'percent' ? `${p.value}%` : `Rp ${Number(p.value).toLocaleString('id-ID')}`}
-                        <small>{p.type === 'percent' ? ' diskon' : ' potongan'}</small>
-                      </div>
-                      <div className="promo-meta">
-                        Minimum belanja Rp {Number(p.min_subtotal).toLocaleString('id-ID')}
-                        {Number(p.max_discount) > 0 &&
-                          ` • Maks. potongan Rp ${Number(p.max_discount).toLocaleString('id-ID')}`}
-                      </div>
-                      <div className="promo-card-actions">
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => openEditPromoModal(p)}
-                        >
-                          Ubah Promo
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-soft btn-sm"
-                          onClick={() => handleTogglePromoActive(p)}
-                        >
-                          {p.active ? 'Nonaktifkan' : 'Aktifkan'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          onClick={() => handleDeletePromo(p)}
-                        >
-                          Hapus
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+          <PromoPanel
+            visible={activeTab === 'promos'}
+            promos={promos}
+            onNotice={showNotice}
+            onReload={loadData}
+          />
 
           {/* resep dan takaran */}
           {activeTab === 'recipes' && (
             <div>
               <div className="section-head">
-                <div>
-
-                  <p>Stok bahan baku</p>
-                </div>
                 <div className="head-action">
                   <button
                     type="button"
@@ -1887,10 +1614,10 @@ export default function Admin() {
                         (p) => !recipes.some((r) => Number(r.product_id) === Number(p.id))
                       );
                       if (unreciped) openRecipeModalForProduct(unreciped.id);
-                      else showNotice('Resep sudah ada. Gunakan Ubah Resep pada menu yang sudah ada.', 'error');
+                      else showNotice('Resep sudah ada. Pilih Ubah resep untuk mengeditnya.', 'error');
                     }}
                   >
-                    + Tambah Resep
+                    Tambah resep
                   </button>
                 </div>
               </div>
@@ -1900,21 +1627,21 @@ export default function Admin() {
                   <IconSearch size={16} />
                   <input
                     type="text"
-                    placeholder="Cari nama menu, kategori, atau bahan baku..."
+                    placeholder="Cari nama menu, kategori, atau bahan baku"
                     value={recipeSearch}
                     onChange={(e) => setRecipeSearch(e.target.value)}
                   />
                   {recipeSearch && (
-                    <button type="button" className="search-clear" onClick={() => setRecipeSearch('')}>
-                      ✕
+                    <button type="button" className="search-clear" aria-label="Hapus pencarian" onClick={() => setRecipeSearch('')}>
+                      ×
                     </button>
                   )}
                 </div>
                 <div className="chips">
                   {[
-                    { id: 'all', label: `Semua Menu (${recipeProducts.length})` },
-                    { id: 'configured', label: `Sudah Ada Resep (${recipeProducts.filter((p) => recipes.some((r) => Number(r.product_id) === Number(p.id))).length})` },
-                    { id: 'unconfigured', label: `Belum Diatur (${recipeProducts.filter((p) => !recipes.some((r) => Number(r.product_id) === Number(p.id))).length})` },
+                    { id: 'all', label: `Semua menu (${recipeProducts.length})` },
+                    { id: 'configured', label: `Sudah ada resep (${recipeProducts.filter((p) => recipes.some((r) => Number(r.product_id) === Number(p.id))).length})` },
+                    { id: 'unconfigured', label: `Belum diatur (${recipeProducts.filter((p) => !recipes.some((r) => Number(r.product_id) === Number(p.id))).length})` },
                   ].map((f) => (
                     <button
                       key={f.id}
@@ -1931,7 +1658,7 @@ export default function Admin() {
               {filteredRecipeProducts.length === 0 ? (
                 <div className="card card-pad">
                   <div className="empty">
-                    <strong>Resep Tidak Ditemukan</strong>
+                    <strong>Resep tidak ditemukan</strong>
                     <p>Tidak ada menu atau resep yang cocok dengan pencarian Anda.</p>
                   </div>
                 </div>
@@ -1957,19 +1684,19 @@ export default function Admin() {
                           {recipe ? (
                             <span className="recipe-time-pill">{recipe.prep_time}</span>
                           ) : (
-                            <span className="badge badge-amber">Belum Diatur</span>
+                            <span className="badge badge-amber">Belum diatur</span>
                           )}
                         </div>
 
                         {recipe ? (
                           <div className="recipe-card-body">
-                            <div className="recipe-ing-table-wrap">
+                            <div className="recipe-ing-table-wrap" tabIndex={0} role="region" aria-label={`Takaran bahan ${prod.name}`}>
                               <table className="recipe-ing-table">
                                 <thead>
                                   <tr>
-                                    <th>Bahan Baku Gudang</th>
-                                    <th>Regular (M)</th>
-                                    <th>Large (L)</th>
+                                    <th scope="col">Bahan baku gudang</th>
+                                    <th scope="col">Regular (M)</th>
+                                    <th scope="col">Large (L)</th>
                                   </tr>
                                 </thead>
                                 <tbody>
@@ -1980,7 +1707,7 @@ export default function Admin() {
                                         <strong>{ing.amount_m}</strong> {ing.unit}
                                       </td>
                                       <td>
-                                        <strong>{ing.amount_l}</strong> {ing.unit}
+                                        <strong>{ing.amount_l ?? ing.amount_m}</strong> {ing.unit}
                                       </td>
                                     </tr>
                                   ))}
@@ -1990,14 +1717,14 @@ export default function Admin() {
 
                             {recipe.steps && (
                               <div className="recipe-steps-box">
-                                <span className="recipe-box-label">Langkah Penyajian</span>
+                                <span className="recipe-box-label">Langkah penyajian</span>
                                 <p>{recipe.steps}</p>
                               </div>
                             )}
 
                             {recipe.barista_note && (
                               <div className="recipe-note-box">
-                                <strong>Catatan Barista:</strong> {recipe.barista_note}
+                                <strong>Catatan barista:</strong> {recipe.barista_note}
                               </div>
                             )}
                           </div>
@@ -2013,7 +1740,7 @@ export default function Admin() {
                             className={`btn btn-sm ${recipe ? 'btn-secondary' : 'btn-primary'}`}
                             onClick={() => openRecipeModalForProduct(prod.id)}
                           >
-                            {recipe ? 'Ubah Resep' : '+ Tambah Resep'}
+                            {recipe ? 'Ubah resep' : 'Tambah resep'}
                           </button>
                           {recipe && (
                             <button
@@ -2045,7 +1772,7 @@ export default function Admin() {
                   className={`pos-seg-btn ${restockTargetTab === 'food' ? 'active' : ''}`}
                   onClick={() => setRestockTargetTab('food')}
                 >
-                  <span>Stok Makanan (Per Pcs)</span>
+                  <span>Stok makanan (Per pcs)</span>
                   <em className="pos-seg-count">{foodStockProducts.length}</em>
                 </button>
                 <button
@@ -2053,7 +1780,7 @@ export default function Admin() {
                   className={`pos-seg-btn ${restockTargetTab === 'ingredients' ? 'active' : ''}`}
                   onClick={() => setRestockTargetTab('ingredients')}
                 >
-                  <span>Stok Bahan Baku (Minuman)</span>
+                  <span>Stok bahan baku (Minuman)</span>
                   <em className="pos-seg-count">{ingredients.length}</em>
                 </button>
               </div>
@@ -2063,7 +1790,7 @@ export default function Admin() {
                   <div className="card restock-form">
                     <div className="card-head">
                       <div>
-                        <h3>Kelola Stok Makanan (Per Pcs)</h3>
+                        <h3>Kelola stok makanan (Per pcs)</h3>
                         <p>Tambah stok pcs makanan tanpa resep</p>
                       </div>
                     </div>
@@ -2075,20 +1802,20 @@ export default function Admin() {
                           className={`chip ${restockFoodMode === 'add' ? 'active' : ''}`}
                           onClick={() => setRestockFoodMode('add')}
                         >
-                          + Tambah Stok Masuk (pcs)
+                          Tambah stok (pcs)
                         </button>
                         <button
                           type="button"
                           className={`chip ${restockFoodMode === 'set' ? 'active' : ''}`}
                           onClick={() => setRestockFoodMode('set')}
                         >
-                          Atur Kapasitas Penuh (100%)
+                          Atur kapasitas
                         </button>
                       </div>
 
                       <form onSubmit={handleRestockFood}>
                         <label className="field">
-                          <span className="field-label">Menu Makanan (Per Pcs)</span>
+                          <span className="field-label">Menu makanan (Per pcs)</span>
                           <select
                             className="select"
                             required
@@ -2101,7 +1828,7 @@ export default function Admin() {
                               }
                             }}
                           >
-                            <option value="">-- Pilih Menu Makanan --</option>
+                            <option value="">Pilih menu makanan</option>
                             {foodStockProducts.map((p) => (
                               <option key={p.id} value={p.id}>
                                 {p.name} — {p.stock} pcs
@@ -2112,7 +1839,7 @@ export default function Admin() {
 
                         <label className="field" style={{ marginTop: '16px' }}>
                           <span className="field-label">
-                            {restockFoodMode === 'set' ? 'Stok 100% Baru (pcs)' : 'Jumlah Masuk (+pcs)'}
+                            {restockFoodMode === 'set' ? 'Kapasitas baru (pcs)' : 'Jumlah masuk (pcs)'}
                           </span>
                           <input
                             type="number"
@@ -2128,12 +1855,12 @@ export default function Admin() {
                         </label>
 
                         <label className="field" style={{ marginTop: '16px' }}>
-                          <span className="field-label">Catatan Restock (Opsional)</span>
+                          <span className="field-label">Catatan stok (Opsional)</span>
                           <input
                             type="text"
                             maxLength={200}
                             className="input"
-                            placeholder="Contoh: Restock cireng & burger pagi"
+                            placeholder="Contoh pengisian stok pagi"
                             value={restockFoodNote}
                             onChange={(e) => setRestockFoodNote(e.target.value)}
                           />
@@ -2146,10 +1873,10 @@ export default function Admin() {
                           style={{ marginTop: '22px' }}
                         >
                           {savingFoodRestock
-                            ? 'Menyimpan...'
+                            ? 'Menyimpan'
                             : restockFoodMode === 'set'
-                            ? 'Simpan & Jadikan 100% (pcs)'
-                            : 'Tambah Stok Makanan (+pcs)'}
+                            ? 'Simpan kapasitas (pcs)'
+                            : 'Tambah stok makanan (pcs)'}
                         </button>
                       </form>
                     </div>
@@ -2158,7 +1885,7 @@ export default function Admin() {
                   <div className="card restock-form">
                     <div className="card-head">
                       <div>
-                        <h3>Kelola Stok Bahan Baku</h3>
+                        <h3>Kelola stok bahan baku</h3>
                         <p>Stok bahan baku minuman</p>
                       </div>
                     </div>
@@ -2170,20 +1897,20 @@ export default function Admin() {
                           className={`chip ${restockActionMode === 'add' ? 'active' : ''}`}
                           onClick={() => setRestockActionMode('add')}
                         >
-                          + Tambah Stok Masuk
+                          Tambah stok
                         </button>
                         <button
                           type="button"
                           className={`chip ${restockActionMode === 'set' ? 'active' : ''}`}
                           onClick={() => setRestockActionMode('set')}
                         >
-                          Atur Kapasitas Penuh (100%)
+                          Atur kapasitas
                         </button>
                       </div>
 
                       <form onSubmit={handleRestockIngredient}>
                         <label className="field">
-                          <span className="field-label">Bahan yang Akan Dikelola</span>
+                          <span className="field-label">Bahan yang Akan dikelola</span>
                           <select className="select" value={restockIngredientId} onChange={(e) => {
                             const id = e.target.value;
                             const selected = ingredients.find((ing) => String(ing.id) === id);
@@ -2192,12 +1919,12 @@ export default function Admin() {
                             setRestockIngUnit(selected?.unit || 'ml');
                             setRestockIngAmount('');
                           }}>
-                            <option value="">+ Buat Bahan Baru</option>
+                            <option value="">Buat bahan baru</option>
                             {ingredients.map((ing) => <option key={ing.id} value={ing.id}>{ing.name} — {ing.stock_amount} {ing.unit}</option>)}
                           </select>
                         </label>
                         <label className="field" style={{ marginTop: '16px' }}>
-                          <span className="field-label">{restockIngredientId ? 'Nama Bahan Terpilih' : 'Nama Bahan Baru'}</span>
+                          <span className="field-label">{restockIngredientId ? 'Nama bahan terpilih' : 'Nama bahan baru'}</span>
                           <input
                             type="text"
                             required
@@ -2207,21 +1934,21 @@ export default function Admin() {
                             value={restockIngName}
                             onChange={(e) => setRestockIngName(e.target.value)}
                           />
-                          {duplicateIngredient && <small role="alert" className="text-red">Bahan sudah ada. Pilih bahan yang sudah ada untuk restock.</small>}
+                          {duplicateIngredient && <small role="alert" className="text-red">Bahan sudah ada. Pilih bahan yang tersedia untuk menambah stok.</small>}
                         </label>
 
                         <div className="form-grid" style={{ marginTop: '16px' }}>
                           <label className="field">
                             <span className="field-label">
                               {restockActionMode === 'set'
-                                ? `Stok 100% Baru (${restockIngUnit})`
-                                : `Jumlah Masuk (+${restockIngUnit})`}
+                                ? `Kapasitas baru (${restockIngUnit})`
+                                : `Jumlah masuk (${restockIngUnit})`}
                             </span>
                             <input
                               type="number"
-                              min="0.1"
-                              max="500000"
-                              step="any"
+                              min="0.001"
+                              max="1000000"
+                              step="0.001"
                               required
                               className="input"
                               placeholder={restockActionMode === 'set' ? 'Contoh: 12' : 'Contoh: 500'}
@@ -2231,7 +1958,7 @@ export default function Admin() {
                           </label>
 
                           <label className="field">
-                            <span className="field-label">Satuan Takaran</span>
+                            <span className="field-label">Satuan takaran</span>
                             <select
                               className="select"
                               value={restockIngUnit}
@@ -2248,12 +1975,12 @@ export default function Admin() {
                         </div>
 
                         <label className="field" style={{ marginTop: '16px' }}>
-                          <span className="field-label">Catatan Gudang (Opsional)</span>
+                          <span className="field-label">Catatan gudang (Opsional)</span>
                           <input
                             type="text"
                             maxLength={200}
                             className="input"
-                            placeholder="Contoh: Restock susu & biji kopi pagi"
+                            placeholder="Contoh pengisian stok pagi"
                             value={restockIngNote}
                             onChange={(e) => setRestockIngNote(e.target.value)}
                           />
@@ -2266,10 +1993,10 @@ export default function Admin() {
                           style={{ marginTop: '22px' }}
                         >
                           {savingIngRestock
-                            ? 'Menyimpan...'
+                            ? 'Menyimpan'
                             : restockActionMode === 'set'
-                            ? `Simpan & Jadikan 100% (${restockIngUnit})`
-                            : `Tambah Stok Bahan (+${restockIngUnit})`}
+                            ? `Simpan kapasitas (${restockIngUnit})`
+                            : `Tambah stok bahan (${restockIngUnit})`}
                         </button>
                       </form>
                     </div>
@@ -2279,23 +2006,23 @@ export default function Admin() {
                 <div style={{ display: 'grid', gap: '24px' }}>
                   {restockTargetTab === 'food' ? (
                     <div className="card">
-                      <div className="card-head" style={{ flexWrap: 'wrap', gap: '14px' }}>
+                      <div className="card-head">
                         <div>
-                          <h3>Daftar Stok Makanan (Per Pcs)</h3>
+                          <h3>Daftar stok makanan (Per pcs)</h3>
                           <p>Stok langsung per pcs tanpa resep</p>
                         </div>
-                        <div className="head-action" style={{ minWidth: '250px' }}>
+                        <div className="head-action admin-search-actions">
                           <div className="search-box">
                             <IconSearch size={16} />
                             <input
                               type="text"
-                              placeholder="Cari nama makanan..."
+                              placeholder="Cari nama makanan"
                               value={foodStockSearch}
                               onChange={(e) => setFoodStockSearch(e.target.value)}
                             />
                             {foodStockSearch && (
-                              <button type="button" className="search-clear" onClick={() => setFoodStockSearch('')}>
-                                ✕
+                              <button type="button" className="search-clear" aria-label="Hapus pencarian" onClick={() => setFoodStockSearch('')}>
+                                ×
                               </button>
                             )}
                           </div>
@@ -2305,7 +2032,7 @@ export default function Admin() {
                       <div className="card-pad">
                         {filteredFoodStockProducts.length === 0 ? (
                           <div className="empty">
-                            <strong>Menu Makanan Tidak Ditemukan</strong>
+                            <strong>Menu makanan tidak ditemukan</strong>
                           </div>
                         ) : (
                           <div className="ing-stock-grid">
@@ -2336,7 +2063,7 @@ export default function Admin() {
                                       Tersedia: <strong>{Number(p.stock).toLocaleString('id-ID')}</strong> pcs
                                     </span>
                                     <small>
-                                      100%: {Number(p.max_stock ?? p.stock).toLocaleString('id-ID')} pcs
+                                      Kapasitas {Number(p.max_stock ?? p.stock).toLocaleString('id-ID')} pcs
                                     </small>
                                   </div>
 
@@ -2349,22 +2076,20 @@ export default function Admin() {
                                     />
                                   </div>
 
-                                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: 'auto', paddingTop: '8px' }}>
+                                  <div className="stock-actions">
                                     <button
                                       type="button"
                                       className="btn btn-soft btn-sm"
-                                      style={{ justifyContent: 'center', whiteSpace: 'nowrap' }}
                                       onClick={() => openFoodRestock(p, 'add')}
                                     >
-                                      + Tambah pcs
+                                      Tambah stok
                                     </button>
                                     <button
                                       type="button"
                                       className="btn btn-secondary btn-sm"
-                                      style={{ justifyContent: 'center', whiteSpace: 'nowrap' }}
                                       onClick={() => openFoodRestock(p, 'set')}
                                     >
-                                      Atur 100%
+                                      Atur kapasitas
                                     </button>
                                   </div>
                                 </div>
@@ -2376,23 +2101,23 @@ export default function Admin() {
                     </div>
                   ) : (
                     <div className="card">
-                      <div className="card-head" style={{ flexWrap: 'wrap', gap: '14px' }}>
+                      <div className="card-head">
                         <div>
-                          <h3>Daftar Stok Bahan Baku</h3>
+                          <h3>Daftar stok bahan baku</h3>
                           <p>Stok bahan baku minuman</p>
                         </div>
-                        <div className="head-action" style={{ minWidth: '250px' }}>
+                        <div className="head-action admin-search-actions">
                           <div className="search-box">
                             <IconSearch size={16} />
                             <input
                               type="text"
-                              placeholder="Cari nama bahan..."
+                              placeholder="Cari nama bahan"
                               value={ingSearch}
                               onChange={(e) => setIngSearch(e.target.value)}
                             />
                             {ingSearch && (
-                              <button type="button" className="search-clear" onClick={() => setIngSearch('')}>
-                                ✕
+                              <button type="button" className="search-clear" aria-label="Hapus pencarian" onClick={() => setIngSearch('')}>
+                                ×
                               </button>
                             )}
                           </div>
@@ -2402,7 +2127,7 @@ export default function Admin() {
                       <div className="card-pad">
                         {filteredIngredients.length === 0 ? (
                           <div className="empty">
-                            <strong>Bahan Baku Tidak Ditemukan</strong>
+                            <strong>Bahan baku tidak ditemukan</strong>
                           </div>
                         ) : (
                           <div className="ing-stock-grid">
@@ -2434,7 +2159,7 @@ export default function Admin() {
                                     {ing.unit}
                                   </span>
                                   <small>
-                                    100%: {Number(ing.max_amount).toLocaleString('id-ID')} {ing.unit}
+                                    Kapasitas {Number(ing.max_amount).toLocaleString('id-ID')} {ing.unit}
                                   </small>
                                 </div>
 
@@ -2447,35 +2172,36 @@ export default function Admin() {
                                   />
                                 </div>
 
-                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginTop: 'auto', paddingTop: '8px' }}>
+                                <div className="stock-actions">
                                   <button
                                     type="button"
                                     className="btn btn-soft btn-sm"
-                                    style={{ justifyContent: 'center', whiteSpace: 'nowrap' }}
                                     onClick={() => {
                                       setRestockActionMode('add');
                                       setRestockIngredientId(String(ing.id));
                                       setRestockIngName(ing.name);
                                       setRestockIngUnit(ing.unit);
+                                      setRestockIngAmount('');
+                                      setRestockIngNote('');
                                       window.scrollTo({ top: 0, behavior: 'smooth' });
                                     }}
                                   >
-                                    + Tambah {ing.unit}
+                                    Tambah stok ({ing.unit})
                                   </button>
                                   <button
                                     type="button"
                                     className="btn btn-secondary btn-sm"
-                                    style={{ justifyContent: 'center', whiteSpace: 'nowrap' }}
                                     onClick={() => {
                                       setRestockActionMode('set');
                                       setRestockIngredientId(String(ing.id));
                                       setRestockIngName(ing.name);
                                       setRestockIngUnit(ing.unit);
                                       setRestockIngAmount(String(ing.max_amount));
+                                      setRestockIngNote('');
                                       window.scrollTo({ top: 0, behavior: 'smooth' });
                                     }}
                                   >
-                                    Atur 100%
+                                    Atur kapasitas
                                   </button>
                                   <button
                                     type="button"
@@ -2483,7 +2209,7 @@ export default function Admin() {
                                     style={{ gridColumn: '1 / -1', justifyContent: 'center' }}
                                     onClick={() => handleDeleteIngredient(ing)}
                                   >
-                                    Hapus Bahan
+                                    Hapus bahan
                                   </button>
                                 </div>
                               </div>
@@ -2496,34 +2222,31 @@ export default function Admin() {
 
                   {/* riwayat mutasi stok */}
                   <div className="card">
-                    <div className="card-head" style={{ flexWrap: 'wrap', gap: '14px' }}>
+                    <div className="card-head">
                       <div>
-                        <h3>Riwayat Mutasi Stok Gudang & Makanan (IN / OUT)</h3>
+                        <h3>Riwayat perubahan stok</h3>
                         <p>Catatan penambahan stok pcs makanan, stok bahan baku, dan pemotongan otomatis dari transaksi kasir</p>
                       </div>
-                      <div
-                        className="head-action"
-                        style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}
-                      >
-                        <div className="search-box" style={{ minWidth: '220px' }}>
+                      <div className="head-action admin-search-actions">
+                        <div className="search-box">
                           <IconSearch size={16} />
                           <input
                             type="text"
-                            placeholder="Cari bahan, menu, kode order..."
+                            placeholder="Cari bahan, menu, atau nomor pesanan"
                             value={invLogSearch}
                             onChange={(e) => setInventoryLogSearch(e.target.value)}
                           />
                           {invLogSearch && (
-                            <button type="button" className="search-clear" onClick={() => setInventoryLogSearch('')}>
-                              ✕
+                            <button type="button" className="search-clear" aria-label="Hapus pencarian" onClick={() => setInventoryLogSearch('')}>
+                              ×
                             </button>
                           )}
                         </div>
                         <div className="chips">
                           {[
                             { id: 'all', label: 'Semua' },
-                            { id: 'in', label: 'Masuk (IN)' },
-                            { id: 'out', label: 'Keluar (OUT)' },
+                            { id: 'in', label: 'Masuk' },
+                            { id: 'out', label: 'Keluar' },
                           ].map((t) => (
                             <button
                               key={t.id}
@@ -2540,14 +2263,14 @@ export default function Admin() {
                     <div className="card-pad">
                       {filteredInventoryLogs.length === 0 ? (
                         <div className="empty">
-                          <strong>Catatan Mutasi Tidak Ditemukan</strong>
+                          <strong>Catatan mutasi tidak ditemukan</strong>
                         </div>
                       ) : (
                         <div className="inv-list">
                           {filteredInventoryLogs.slice(0, 25).map((log) => (
                             <div key={log.id} className="inv-row">
                               <div className={`inv-icon ${log.type === 'in' ? 'in' : 'out'}`}>
-                                {log.type === 'in' ? 'IN' : 'OUT'}
+                                {log.type === 'in' ? 'Masuk' : 'Keluar'}
                               </div>
                               <div className="inv-main">
                                 <strong>{log.product_name}</strong>
@@ -2559,7 +2282,7 @@ export default function Admin() {
                                 {log.type === 'in' ? `+${log.qty}` : `-${log.qty}`}
                               </div>
                               <div className="inv-time">
-                                {log.created_at ? new Date(log.created_at).toLocaleString('id-ID') : '-'}
+                                {formatStoreTime(log.created_at)}
                               </div>
                             </div>
                           ))}
@@ -2575,41 +2298,42 @@ export default function Admin() {
           {/* pengaturan toko */}
           {activeTab === 'settings' && (
             <div className="settings-grid">
-              <form className="settings-card" onSubmit={handleSaveSettings}>
+              <form className="settings-card" onSubmit={handleSaveSettings} onChange={() => { editingSettings.current = true; }}>
                 <div className="settings-section">
-                  <h4>Identitas & Kontak Usaha</h4>
+                  <h4>Identitas dan kontak usaha</h4>
                   <div className="settings-logo">
                     <img src={previewLogo} alt="Pratinjau logo toko" />
                     <div>
                       <label className="field">
-                        <span className="field-label">Logo Toko</span>
+                        <span className="field-label">Logo toko</span>
                         <input ref={logoInput} className="input" type="file" accept="image/png,image/jpeg,image/webp"
-                          onChange={handleSelectLogo} disabled={savingSettings} aria-describedby="store-logo-help" />
+                          onChange={handleSelectLogo} disabled={settingsDisabled} aria-describedby="store-logo-help" />
                       </label>
                       <small id="store-logo-help">PNG, JPG, atau WebP. Maksimal 1 MB dan 1600 × 1600 piksel.</small>
                       {(logoDraft || settings.logo_version) && !removeLogo && (
-                        <button type="button" className="btn btn-secondary btn-sm" disabled={savingSettings} onClick={() => {
+                        <button type="button" className="btn btn-secondary btn-sm" disabled={settingsDisabled} onClick={() => {
                           setRemoveLogo(!logoDraft);
                           setLogoDraft(null);
                           if (logoInput.current) logoInput.current.value = '';
                         }}>
-                          {logoDraft ? 'Batalkan Pilihan' : 'Gunakan Logo Bawaan'}
+                          {logoDraft ? 'Batalkan pilihan' : 'Gunakan logo bawaan'}
                         </button>
                       )}
                       {removeLogo && (
-                        <button type="button" className="btn btn-secondary btn-sm" disabled={savingSettings} onClick={() => setRemoveLogo(false)}>
-                          Batalkan Penghapusan
+                        <button type="button" className="btn btn-secondary btn-sm" disabled={settingsDisabled} onClick={() => setRemoveLogo(false)}>
+                          Batalkan penghapusan
                         </button>
                       )}
                     </div>
                   </div>
                   <div className="form-grid">
                     <label className="field">
-                      <span className="field-label">Nama Toko</span>
+                      <span className="field-label">Nama toko</span>
                       <input
                         className="input"
                         required
                         maxLength={100}
+                        disabled={settingsDisabled}
                         value={settingsForm.store_name}
                         onChange={(e) => setSettingsForm({ ...settingsForm, store_name: e.target.value })}
                       />
@@ -2619,24 +2343,27 @@ export default function Admin() {
                       <input
                         className="input"
                         maxLength={40}
+                        disabled={settingsDisabled}
                         value={settingsForm.phone}
                         onChange={(e) => setSettingsForm({ ...settingsForm, phone: e.target.value })}
                       />
                     </label>
                     <label className="field span-2">
-                      <span className="field-label">Slogan / Tagline</span>
+                      <span className="field-label">Slogan</span>
                       <input
                         className="input"
                         maxLength={160}
+                        disabled={settingsDisabled}
                         value={settingsForm.tagline}
                         onChange={(e) => setSettingsForm({ ...settingsForm, tagline: e.target.value })}
                       />
                     </label>
                     <label className="field span-2">
-                      <span className="field-label">Alamat Lengkap</span>
+                      <span className="field-label">Alamat lengkap</span>
                       <input
                         className="input"
                         maxLength={255}
+                        disabled={settingsDisabled}
                         value={settingsForm.address}
                         onChange={(e) => setSettingsForm({ ...settingsForm, address: e.target.value })}
                       />
@@ -2645,7 +2372,7 @@ export default function Admin() {
                 </div>
 
                 <div className="settings-section">
-                  <h4>Pajak, Layanan & Struk</h4>
+                  <h4>Pajak, Layanan dan struk</h4>
                   <div className="form-grid">
                     <label className="field">
                       <span className="field-label">Pajak (%)</span>
@@ -2653,38 +2380,42 @@ export default function Admin() {
                         type="number"
                         min="0"
                         max="100"
-                        step="0.5"
+                        step="any"
                         className="input"
+                        disabled={settingsDisabled}
                         value={settingsForm.tax_percent}
                         onChange={(e) => setSettingsForm({ ...settingsForm, tax_percent: e.target.value })}
                       />
                     </label>
                     <label className="field">
-                      <span className="field-label">Biaya Layanan (%)</span>
+                      <span className="field-label">Biaya layanan (%)</span>
                       <input
                         type="number"
                         min="0"
                         max="100"
-                        step="0.5"
+                        step="any"
                         className="input"
+                        disabled={settingsDisabled}
                         value={settingsForm.service_percent}
                         onChange={(e) => setSettingsForm({ ...settingsForm, service_percent: e.target.value })}
                       />
                     </label>
                     <label className="field span-2">
-                      <span className="field-label">Nama Merchant QRIS</span>
+                      <span className="field-label">Nama merchant QRIS</span>
                       <input
                         className="input"
                         maxLength={100}
+                        disabled={settingsDisabled}
                         value={settingsForm.qris_merchant}
                         onChange={(e) => setSettingsForm({ ...settingsForm, qris_merchant: e.target.value })}
                       />
                     </label>
                     <label className="field span-2">
-                      <span className="field-label">Catatan Kaki Struk (Footer)</span>
+                      <span className="field-label">Catatan kaki struk (Footer)</span>
                       <input
                         className="input"
                         maxLength={255}
+                        disabled={settingsDisabled}
                         value={settingsForm.receipt_footer}
                         onChange={(e) => setSettingsForm({ ...settingsForm, receipt_footer: e.target.value })}
                       />
@@ -2692,16 +2423,16 @@ export default function Admin() {
                   </div>
 
                   <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '8px' }}>
-                    <button type="submit" disabled={savingSettings} className="btn btn-primary">
-                      {savingSettings ? 'Menyimpan...' : 'Simpan Pengaturan'}
+                    <button type="submit" disabled={settingsDisabled} className="btn btn-primary">
+                      {savingSettings ? 'Menyimpan' : 'Simpan pengaturan'}
                     </button>
                   </div>
                 </div>
                 <div className="settings-section">
-                  <h4>Katalog Produk</h4>
+                  <h4>Katalog produk</h4>
                   <div>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => setActiveTab('products')}>
-                      Buka Kelola Produk
+                      Buka kelola produk
                     </button>
                   </div>
                 </div>
@@ -2710,7 +2441,7 @@ export default function Admin() {
               <div className="settings-card">
                 <div className="card-head">
                   <div>
-                    <h3>Pratinjau Struk Cetak</h3>
+                    <h3>Pratinjau struk cetak</h3>
                     <p>Tampilan struk berdasarkan pengaturan saat ini</p>
                   </div>
                 </div>
@@ -2726,14 +2457,14 @@ export default function Admin() {
                   >
                     <div className="receipt-center">
                       <img src={receiptLogo} alt="" className="receipt-logo" />
-                      <h4>{settingsForm.store_name || 'VERSI KOPI'}</h4>
+                      <h4>{getStoreName(settingsForm.store_name)}</h4>
                       <div className="rc-sub">{settingsForm.tagline}</div>
                       <div className="rc-sub">{settingsForm.address}</div>
                       {settingsForm.phone && <div className="rc-sub">Telp: {settingsForm.phone}</div>}
                     </div>
                     <div className="dashed"></div>
                     <div className="receipt-row">
-                      <span>Contoh Order</span>
+                      <span>Contoh pesanan</span>
                       <span className="r">KS-20261115-001</span>
                     </div>
                     <div className="receipt-row">
@@ -2742,7 +2473,7 @@ export default function Admin() {
                     </div>
                     <div className="dashed"></div>
                     <div className="receipt-row receipt-total">
-                      <span>TOTAL</span>
+                      <span>Total</span>
                       <span className="r">Rp 22.000</span>
                     </div>
                     <div className="dashed"></div>
@@ -2761,14 +2492,14 @@ export default function Admin() {
               <div className="card restock-form">
                 <div className="card-head">
                   <div>
-                    <h3>{editingUserId ? 'Ubah Akun' : 'Tambah Akun Baru'}</h3>
+                    <h3>{editingUserId ? 'Ubah akun' : 'Tambah akun baru'}</h3>
                     <p>Kelola akun login Kasir dan Admin</p>
                   </div>
                 </div>
                 <div className="card-pad">
                   <form onSubmit={handleSaveUser}>
                     <label className="field">
-                      <span className="field-label">Nama Lengkap</span>
+                      <span className="field-label">Nama lengkap</span>
                       <input
                         type="text"
                         required
@@ -2780,7 +2511,7 @@ export default function Admin() {
                       />
                     </label>
                     <label className="field" style={{ marginTop: '14px' }}>
-                      <span className="field-label">Email Login</span>
+                      <span className="field-label">Email login</span>
                       <input
                         type="email"
                         required
@@ -2793,14 +2524,14 @@ export default function Admin() {
                     </label>
                     <label className="field" style={{ marginTop: '14px' }}>
                       <span className="field-label">
-                        {editingUserId ? 'Password Baru (kosongkan jika tetap)' : 'Password (min. 6 karakter)'}
+                        {editingUserId ? 'Kata sandi baru (kosongkan jika tetap)' : 'Kata sandi (min. 6 karakter)'}
                       </span>
                       <input
                         type="password"
                         required={!editingUserId}
                         minLength={6}
                         className="input"
-                        placeholder="••••••••"
+                        placeholder="Masukkan kata sandi"
                         value={userFormPassword}
                         onChange={(e) => setUserFormPassword(e.target.value)}
                       />
@@ -2816,9 +2547,9 @@ export default function Admin() {
                         <option value="admin">Admin</option>
                       </select>
                     </label>
-                    <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '20px' }}>
                       <button type="submit" disabled={savingUser} className="btn btn-primary" style={{ flex: 1 }}>
-                        {savingUser ? 'Menyimpan...' : editingUserId ? 'Simpan Perubahan' : '+ Tambah Akun'}
+                        {savingUser ? 'Menyimpan' : editingUserId ? 'Simpan perubahan' : 'Tambah akun'}
                       </button>
                       {editingUserId && (
                         <button type="button" className="btn btn-secondary" onClick={resetUserForm}>
@@ -2833,24 +2564,24 @@ export default function Admin() {
               <div className="card">
                 <div className="card-head">
                   <div>
-                    <h3>Daftar Akun Aktif</h3>
+                    <h3>Daftar akun aktif</h3>
                     <p>{users.length} akun terdaftar di sistem</p>
                   </div>
                 </div>
                 <div className="recent-orders">
                   {users.length === 0 ? (
                     <div className="empty">
-                      <strong>Belum Ada Akun</strong>
+                      <strong>Belum ada akun</strong>
                     </div>
                   ) : (
                     users.map((u) => (
-                      <div key={u.id} className="recent-order">
+                      <div key={u.id} className="recent-order account-row">
                         <span className="ro-code">{u.name}</span>
                         <span className="ro-time">{u.email}</span>
                         <span className={`badge ${u.role === 'admin' ? 'badge-amber' : 'badge-green'}`}>
-                          {u.role?.toUpperCase()}
+                          {u.role === 'admin' ? 'Admin' : 'Kasir'}
                         </span>
-                        <div style={{ display: 'flex', gap: '8px', marginLeft: 'auto' }}>
+                        <div className="account-actions">
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
@@ -2882,145 +2613,38 @@ export default function Admin() {
         </div>
       </main>
 
-      {/* modal promo */}
-      {isPromoModalOpen && (
-        <div className="modal-backdrop" onClick={() => setIsPromoModalOpen(false)}>
-          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <div>
-                <h3>{editingPromoId ? 'Ubah Promo Toko' : 'Tambah Promo Toko Baru'}</h3>
-                <p>Atur kode voucher, tipe potongan harga, dan syarat minimum belanja</p>
-              </div>
-              <button type="button" className="modal-close" onClick={() => setIsPromoModalOpen(false)}>
-                ✕
-              </button>
-            </div>
-            <form onSubmit={handleSavePromo}>
-              <div className="modal-body">
-                <div className="form-grid">
-                  <label className="field">
-                    <span className="field-label">Kode Promo</span>
-                    <input
-                      type="text"
-                      required
-                      maxLength={32}
-                      className="input"
-                      placeholder="Contoh: KOPIHEMAT20"
-                      value={promoFormCode}
-                      onChange={(e) => setPromoFormCode(e.target.value.toUpperCase())}
-                    />
-                  </label>
-
-                  <label className="field">
-                    <span className="field-label">Tipe Potongan</span>
-                    <select
-                      className="select"
-                      value={promoFormType}
-                      onChange={(e) => setPromoFormType(e.target.value)}
-                    >
-                      <option value="percent">Diskon Persentase (%)</option>
-                      <option value="fixed">Potongan Nominal Tetap (Rp)</option>
-                    </select>
-                  </label>
-
-                  <label className="field">
-                    <span className="field-label">
-                      {promoFormType === 'percent' ? 'Besar Diskon (%)' : 'Nominal Potongan (Rp)'}
-                    </span>
-                    <input
-                      type="number"
-                      min="1"
-                      max={promoFormType === 'percent' ? '100' : '10000000'}
-                      required
-                      className="input"
-                      value={promoFormValue}
-                      onChange={(e) => setPromoFormValue(e.target.value)}
-                    />
-                  </label>
-
-                  <label className="field">
-                    <span className="field-label">Minimum Belanja (Rp)</span>
-                    <input
-                      type="number"
-                      min="0"
-                      required
-                      className="input"
-                      value={promoFormMinSubtotal}
-                      onChange={(e) => setPromoFormMinSubtotal(e.target.value)}
-                    />
-                  </label>
-
-                  {promoFormType === 'percent' && (
-                    <label className="field span-2">
-                      <span className="field-label">Maksimum Potongan Rp (Isi 0 jika tanpa batas)</span>
-                      <input
-                        type="number"
-                        min="0"
-                        className="input"
-                        value={promoFormMaxDiscount}
-                        onChange={(e) => setPromoFormMaxDiscount(e.target.value)}
-                      />
-                    </label>
-                  )}
-
-                  <label className="field span-2" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <input
-                      type="checkbox"
-                      checked={promoFormActive}
-                      onChange={(e) => setPromoFormActive(e.target.checked)}
-                      style={{ width: '16px', height: '16px', accentColor: 'var(--coffee-700)' }}
-                    />
-                    <span className="field-label" style={{ margin: 0 }}>
-                      Aktifkan promo ini agar langsung bisa digunakan di kasir
-                    </span>
-                  </label>
-                </div>
-              </div>
-              <div className="modal-actions">
-                <button type="button" className="btn btn-secondary" onClick={() => setIsPromoModalOpen(false)}>
-                  Batal
-                </button>
-                <button type="submit" disabled={savingPromo} className="btn btn-primary">
-                  {savingPromo ? 'Menyimpan...' : 'Simpan Promo'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {/* modal menu */}
       {isProductModalOpen && (
         <div className="modal-backdrop" onClick={closeProductModal}>
           <div className="modal-sheet modal-lg product-editor" role="dialog" aria-modal="true" aria-labelledby="product-editor-title" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div>
-                <h3 id="product-editor-title">{editingProductId ? 'Ubah Data Menu' : 'Tambah Menu Baru'}</h3>
+                <h3 id="product-editor-title">{editingProductId ? 'Ubah data menu' : 'Tambah menu baru'}</h3>
               </div>
               <button type="button" className="modal-close" aria-label="Tutup" onClick={closeProductModal}>
-                ✕
+                ×
               </button>
             </div>
             <form onSubmit={handleSaveProduct}>
               <div className="modal-body">
                 <div className="form-grid">
                   <div className="field span-2">
-                    <span className="field-label">Jenis Menu di Kasir</span>
+                    <span className="field-label">Jenis menu di Kasir</span>
                     <div className="chips">
                       <button
                         type="button"
                         className={`chip ${newProductItemType === 'satuan' ? 'active' : ''}`}
                         onClick={() => {
                           setNewProductItemType('satuan');
-                          if (newProductCategory === 'Bundling') setNewProductCategory('Signature');
+                          if (newProductCategory === 'Bundling' || isFoodCategory(newProductCategory)) setNewProductCategory('Signature');
                         }}
                       >
-                        Menu Satuan
+                        Menu satuan
                       </button>
                       <button type="button" className={`chip ${newProductItemType === 'perporsi' ? 'active' : ''}`} onClick={() => {
                         setNewProductItemType('perporsi');
                         if (newProductCategory === 'Bundling') setNewProductCategory('Snack');
-                      }}>Per Pcs / Makanan (Tanpa Resep)</button>
+                      }}>Makanan per pcs (Tanpa resep)</button>
                       <button
                         type="button"
                         className={`chip ${newProductItemType === 'paketan' ? 'active' : ''}`}
@@ -3029,7 +2653,7 @@ export default function Admin() {
                           setNewProductCategory('Bundling');
                         }}
                       >
-                        Menu Paketan (Bundling)
+                        Menu paketan (Bundling)
                       </button>
                     </div>
                   </div>
@@ -3055,13 +2679,14 @@ export default function Admin() {
                     <span className="field-label">Kategori</span>
                     <select
                       className="select"
+                      disabled={newProductItemType === 'paketan'}
                       value={newProductCategory}
                       onChange={(e) => {
                         setNewProductCategory(e.target.value);
                         if (isFoodCategory(e.target.value) && newProductItemType !== 'paketan') setNewProductItemType('perporsi');
                       }}
                     >
-                      {CATEGORIES.map((cat) => (
+                      {CATEGORIES.filter((cat) => (cat === 'Bundling') === (newProductItemType === 'paketan')).map((cat) => (
                         <option key={cat} value={cat}>
                           {cat}
                         </option>
@@ -3072,10 +2697,10 @@ export default function Admin() {
                   <label className={`field ${!productHasSize({ item_type: newProductItemType }, isFoodCategory(newProductCategory)) ? 'span-2' : ''}`}>
                     <span className="field-label">
                       {newProductItemType === 'paketan'
-                        ? 'Harga Paket (Rp)'
+                        ? 'Harga paket (Rp)'
                         : isFoodCategory(newProductCategory) || newProductItemType === 'perporsi'
                         ? 'Harga per Pcs (Rp)'
-                        : 'Harga Regular / M (Rp)'}
+                        : 'Harga regular / M (Rp)'}
                     </span>
                     <input
                       type="number"
@@ -3094,7 +2719,7 @@ export default function Admin() {
 
                   {productHasSize({ item_type: newProductItemType }, isFoodCategory(newProductCategory)) && (
                     <label className="field">
-                      <span className="field-label">Harga Large / L (Rp)</span>
+                      <span className="field-label">Harga large / L (Rp)</span>
                       <input
                         type="number"
                         min="0"
@@ -3108,10 +2733,10 @@ export default function Admin() {
 
                   {newProductItemType === 'perporsi' && (
                     <label className="field span-2">
-                      <span className="field-label">{editingProductId ? 'Atur Stok Tersedia (pcs)' : 'Stok Awal (pcs)'}</span>
-                      <input type="number" className="input" required min="0" max="1000000" step="1" value={newProductStock} onChange={(e) => setNewProductStock(e.target.value)} />
+                      <span className="field-label">{editingProductId ? 'Atur stok tersedia (pcs)' : 'Stok awal (pcs)'}</span>
+                      <input type="number" className="input" required min="0" max="100000" step="1" value={newProductStock} onChange={(e) => setNewProductStock(e.target.value)} />
                       <small>Jumlah stok per pcs bulat, satu harga, tanpa ukuran, gula, atau bahan resep. Simpan untuk menerapkan perubahan.</small>
-                      {editingProductId && products.find((p) => p.id === editingProductId)?.item_type !== 'perporsi' && <small role="status">Menu akan diubah menjadi Per Pcs saat disimpan. Resep lama tidak digunakan.</small>}
+                      {originalProduct && originalProduct.item_type !== 'perporsi' && <small role="status">Menu akan diubah menjadi satuan pcs saat disimpan. Resep lama tidak digunakan.</small>}
                     </label>
                   )}
 
@@ -3119,24 +2744,23 @@ export default function Admin() {
                     <div className="field span-2">
                       <div className="recipe-editor-head">
                         <span className="field-label">
-                          Isi Komponen Menu Paketan (stok bahan resep dan stok Per Porsi)
+                          Isi komponen menu paketan (stok bahan resep dan stok Per porsi)
                         </span>
                         <button type="button" className="btn btn-soft btn-sm" onClick={addBundleRow}>
-                          + Tambah Item Paket
+                          Tambah item paket
                         </button>
                       </div>
                       <div className="recipe-ing-rows">
                         {newProductBundleItems.map((bi, idx) => (
-                          <div
-                            key={idx}
-                            style={{ display: 'grid', gridTemplateColumns: '1fr 90px 40px', gap: '10px' }}
-                          >
+                          <div key={idx} className="bundle-editor-row">
                             <select
                               className="select"
+                              aria-label={`Menu dalam paket ${idx + 1}`}
+                              required
                               value={bi.product_id || ''}
                               onChange={(e) => updateBundleRow(idx, 'product_id', e.target.value)}
                             >
-                              <option value="">-- Pilih Menu Satuan --</option>
+                              <option value="">Pilih menu satuan</option>
                               {satuanProducts.map((sp) => (
                                 <option key={sp.id} value={sp.id}>
                                   {sp.name} (Bisa dibuat: {sp.stock} porsi)
@@ -3146,19 +2770,22 @@ export default function Admin() {
                             <input
                               type="number"
                               min="1"
-                              max="20"
+                              max="50"
+                              required
                               className="input"
-                              placeholder="Qty"
+                              placeholder="Jumlah"
+                              aria-label={`Jumlah menu dalam paket ${idx + 1}`}
                               value={bi.qty}
                               onChange={(e) => updateBundleRow(idx, 'qty', e.target.value)}
                             />
                             <button
                               type="button"
                               className="btn btn-danger btn-sm"
+                              aria-label={`Hapus menu dari paket ${idx + 1}`}
                               disabled={newProductBundleItems.length <= 1}
                               onClick={() => removeBundleRow(idx)}
                             >
-                              ✕
+                              ×
                             </button>
                           </div>
                         ))}
@@ -3167,18 +2794,18 @@ export default function Admin() {
                   )}
 
                   <label className="field span-2">
-                    <span className="field-label">Deskripsi Singkat</span>
+                    <span className="field-label">Deskripsi singkat</span>
                     <textarea
                       className="textarea"
                       maxLength={500}
-                      placeholder="Tuliskan komposisi atau karakter rasa menu..."
+                      placeholder="Tuliskan komposisi atau karakter rasa menu"
                       value={newProductDesc}
                       onChange={(e) => setNewProductDesc(e.target.value)}
                     />
                   </label>
 
                   <div className="field span-2">
-                    <label className="field-label" htmlFor="product-photo">Foto Produk</label>
+                    <label className="field-label" htmlFor="product-photo">Foto produk</label>
                     <div className="product-photo-field">
                       {(productPhotoPreview || savedProductPhoto) && <img src={productPhotoPreview || savedProductPhoto} alt="Pratinjau foto produk" />}
                       <div className="product-photo-input">
@@ -3191,7 +2818,7 @@ export default function Admin() {
                   </div>
 
                   <div className="field span-2">
-                    <span className="field-label">Nuansa Warna Kartu</span>
+                    <span className="field-label">Nuansa warna kartu</span>
                     <div className="grad-swatches">
                       {GRADIENTS.map((g) => (
                         <button
@@ -3216,7 +2843,7 @@ export default function Admin() {
                   Batal
                 </button>
                 <button type="submit" disabled={savingProduct || Boolean(duplicateProduct)} className="btn btn-primary">
-                  {savingProduct ? 'Menyimpan...' : 'Simpan Menu'}
+                  {savingProduct ? 'Menyimpan' : 'Simpan menu'}
                 </button>
               </div>
             </form>
@@ -3230,18 +2857,17 @@ export default function Admin() {
           <div className="modal-sheet modal-lg" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div>
-                <h3>Resep & Takaran</h3>
-                <p>Stok bahan baku</p>
+                <h3>Resep dan takaran</h3>
               </div>
-              <button type="button" className="modal-close" onClick={() => setIsRecipeModalOpen(false)}>
-                ✕
+              <button type="button" className="modal-close" aria-label="Tutup" onClick={() => setIsRecipeModalOpen(false)}>
+                ×
               </button>
             </div>
             <form onSubmit={handleSaveRecipe}>
               <div className="modal-body">
                 <div className="form-grid">
                   <label className="field">
-                    <span className="field-label">Pilih Menu</span>
+                    <span className="field-label">Pilih menu</span>
                     <select
                       className="select"
                       value={recipeProductId}
@@ -3256,7 +2882,7 @@ export default function Admin() {
                   </label>
 
                   <label className="field">
-                    <span className="field-label">Estimasi Waktu Seduh</span>
+                    <span className="field-label">Estimasi waktu seduh</span>
                     <input
                       type="text"
                       className="input"
@@ -3269,21 +2895,21 @@ export default function Admin() {
                 </div>
 
                 {duplicateRecipe && <div role="alert">
-                  <p className="text-red">Resep sudah ada. Gunakan Ubah Resep pada menu yang sudah ada.</p>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => openRecipeModalForProduct(recipeProductId)}>Ubah Resep Ini</button>
+                  <p className="text-red">Resep sudah ada. Pilih Ubah resep untuk mengeditnya.</p>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => openRecipeModalForProduct(recipeProductId)}>Ubah resep ini</button>
                 </div>}
                 {duplicateRecipeIngredients && <p role="alert" className="text-red">Bahan sudah ada dalam resep. Gabungkan takaran pada satu baris.</p>}
                 <div className="recipe-editor-section">
                   <div className="recipe-editor-head">
-                    <span className="field-label">Daftar Bahan Baku Gudang & Takaran per Cup (gr / ml)</span>
+                    <span className="field-label">Daftar bahan baku gudang dan takaran per Cup (gr / ml)</span>
                     <button type="button" className="btn btn-soft btn-sm" onClick={addIngredientRow}>
-                      + Tambah Bahan
+                      Tambah bahan
                     </button>
                   </div>
 
                   <div className="recipe-ing-rows">
                     <div className="recipe-ing-header-row">
-                      <span>Nama Bahan Baku Gudang</span>
+                      <span>Nama bahan baku gudang</span>
                       <span>Takaran M</span>
                       <span>Takaran L</span>
                       <span>Satuan</span>
@@ -3296,6 +2922,7 @@ export default function Admin() {
                           required
                           maxLength={100}
                           list="ing-stock-names"
+                          aria-label={`Nama bahan ${idx + 1}`}
                           className="input"
                           placeholder="Contoh: Espresso House Blend"
                           value={ing.name}
@@ -3306,7 +2933,9 @@ export default function Admin() {
                           required
                           maxLength={20}
                           className="input"
+                          inputMode="decimal"
                           placeholder="M (30)"
+                          aria-label={`Takaran M bahan ${idx + 1}`}
                           value={ing.amount_m}
                           onChange={(e) => updateIngredientRow(idx, 'amount_m', e.target.value)}
                         />
@@ -3315,12 +2944,15 @@ export default function Admin() {
                           required
                           maxLength={20}
                           className="input"
+                          inputMode="decimal"
                           placeholder="L (45)"
+                          aria-label={`Takaran L bahan ${idx + 1}`}
                           value={ing.amount_l}
                           onChange={(e) => updateIngredientRow(idx, 'amount_l', e.target.value)}
                         />
                         <select
                           className="select"
+                          aria-label={`Satuan bahan ${idx + 1}`}
                           value={ing.unit}
                           onChange={(e) => updateIngredientRow(idx, 'unit', e.target.value)}
                         >
@@ -3333,11 +2965,12 @@ export default function Admin() {
                         <button
                           type="button"
                           className="btn btn-danger btn-sm"
+                          aria-label={`Hapus bahan ${idx + 1}`}
                           disabled={recipeIngredients.length <= 1}
                           onClick={() => removeIngredientRow(idx)}
                           title="Hapus baris"
                         >
-                          ✕
+                          ×
                         </button>
                       </div>
                     ))}
@@ -3351,18 +2984,18 @@ export default function Admin() {
 
                 <div className="form-grid" style={{ marginTop: '20px' }}>
                   <label className="field span-2">
-                    <span className="field-label">Langkah Pembuatan / SOP Barista</span>
+                    <span className="field-label">Langkah pembuatan / SOP Barista</span>
                     <textarea
                       className="textarea"
                       maxLength={2000}
-                      placeholder="1. Ekstrak kopi menjadi espresso...&#10;2. Tambahkan es batu dan susu segar..."
+                      placeholder="1. Ekstrak kopi menjadi espresso&#10;2. Tambahkan es batu dan susu segar"
                       value={recipeSteps}
                       onChange={(e) => setRecipeSteps(e.target.value)}
                     />
                   </label>
 
                   <label className="field span-2">
-                    <span className="field-label">Catatan Barista (Opsional)</span>
+                    <span className="field-label">Catatan barista (Opsional)</span>
                     <input
                       type="text"
                       maxLength={255}
@@ -3383,7 +3016,7 @@ export default function Admin() {
                   Batal
                 </button>
                 <button type="submit" disabled={savingRecipe || Boolean(duplicateRecipe) || duplicateRecipeIngredients} className="btn btn-primary">
-                  {savingRecipe ? 'Menyimpan...' : 'Simpan Resep'}
+                  {savingRecipe ? 'Menyimpan' : 'Simpan resep'}
                 </button>
               </div>
             </form>

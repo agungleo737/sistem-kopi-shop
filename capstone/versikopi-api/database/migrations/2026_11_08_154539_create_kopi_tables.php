@@ -16,7 +16,7 @@ return new class extends Migration
             $table->integer('price_m');
             $table->integer('price_l');
             $table->integer('stock')->default(0);
-            $table->string('emoji')->default('☕');
+            $table->string('emoji')->default('');
             $table->string('gradient')->default('#C08552,#6F4E37');
             $table->boolean('active')->default(1);
             $table->timestamps();

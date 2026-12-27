@@ -3,7 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/useAuth';
 import { IconBolt, IconChart, IconCashier, IconShield, IconEye } from '../components/Icons';
 import api from '../lib/api';
-import { getStoreLogo } from '../lib/branding';
+import { getStoreLogo, getStoreName } from '../lib/branding';
 
 export default function Login() {
   const { user, login } = useAuth();
@@ -16,7 +16,7 @@ export default function Login() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [branding, setBranding] = useState({});
-  const storeName = branding.store_name || 'Versi Kopi';
+  const storeName = getStoreName(branding.store_name);
 
   // state lupa password
   const [showForgotModal, setShowForgotModal] = useState(false);
@@ -27,7 +27,6 @@ export default function Login() {
   const [forgotPasswordConfirm, setForgotPasswordConfirm] = useState('');
   const [forgotMsg, setForgotMsg] = useState('');
   const [forgotErr, setForgotErr] = useState('');
-  const [forgotDevCode, setForgotDevCode] = useState('');
   const [forgotLoading, setForgotLoading] = useState(false);
 
   const openForgotModal = () => {
@@ -39,7 +38,6 @@ export default function Login() {
     setForgotPasswordConfirm('');
     setForgotMsg('');
     setForgotErr('');
-    setForgotDevCode('');
   };
 
   const handleRequestReset = async (e) => {
@@ -49,11 +47,11 @@ export default function Login() {
     setForgotLoading(true);
     try {
       const { data } = await api.post('/forgot-password', { email: forgotEmail.trim() });
-      setForgotMsg(data.message || 'Kode reset berhasil dibuat.');
-      setForgotDevCode(data.dev_code || '');
+      setForgotMsg(data.message || 'Jika email terdaftar, periksa kotak masuk atau folder spam untuk kode pemulihan.');
+      setForgotCode('');
       setForgotStep('confirm');
     } catch (err) {
-      setForgotErr(err.response?.data?.message || 'Gagal meminta kode reset password.');
+      setForgotErr(err.response?.data?.message || 'Gagal meminta kode pemulihan.');
     } finally {
       setForgotLoading(false);
     }
@@ -64,7 +62,7 @@ export default function Login() {
     setForgotErr('');
     setForgotMsg('');
     if (forgotPassword !== forgotPasswordConfirm) {
-      setForgotErr('Konfirmasi password baru tidak sama.');
+      setForgotErr('Konfirmasi kata sandi baru tidak sama.');
       return;
     }
     setForgotLoading(true);
@@ -75,7 +73,7 @@ export default function Login() {
         password: forgotPassword,
         password_confirmation: forgotPasswordConfirm,
       });
-      setForgotMsg(data.message || 'Password berhasil diperbarui.');
+      setForgotMsg(data.message || 'Kata sandi diperbarui.');
       setTimeout(() => {
         setShowForgotModal(false);
         setEmail(forgotEmail.trim());
@@ -83,7 +81,7 @@ export default function Login() {
       }, 1500);
     } catch (err) {
       const firstErr = Object.values(err.response?.data?.errors || {})[0]?.[0];
-      setForgotErr(firstErr || err.response?.data?.message || 'Gagal mengubah password.');
+      setForgotErr(firstErr || err.response?.data?.message || 'Gagal mengubah kata sandi.');
     } finally {
       setForgotLoading(false);
     }
@@ -110,7 +108,7 @@ export default function Login() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!email.trim() || !password) {
-      setError('Email dan password wajib diisi.');
+      setError('Isi email dan kata sandi.');
       return;
     }
     setError('');
@@ -122,7 +120,7 @@ export default function Login() {
       const res = err.response;
       setError(
         res?.data?.message ||
-          (res ? 'Login gagal. Periksa kembali email & password.' : 'Tidak dapat terhubung ke server.')
+          (res ? 'Periksa kembali email dan kata sandi.' : 'Tidak dapat terhubung ke server.')
       );
     } finally {
       setLoading(false);
@@ -142,14 +140,14 @@ export default function Login() {
               <img src={getStoreLogo(branding.logo_version)} alt="" />
             </div>
             <div>
-              <div className="eyebrow">Point of Sale</div>
+              <div className="eyebrow">Sistem kasir</div>
               <div className="brand-name">{storeName}</div>
               {branding.tagline && <div className="brand-tagline">{branding.tagline}</div>}
             </div>
           </div>
 
           <div className="brand-copy">
-            <h2>Kasir dan Inventaris</h2>
+            <h2>Kasir dan persediaan</h2>
             <p>Catat pesanan, pembayaran, dan stok harian.</p>
           </div>
 
@@ -159,8 +157,8 @@ export default function Login() {
                 <IconBolt size={17} />
               </span>
               <div>
-                <strong>Transaksi Ringkas</strong>
-                <small>Pencatatan pesanan dan pembayaran terstruktur</small>
+                <strong>Pesanan</strong>
+                <small>Pilih menu, terima pembayaran, dan cetak struk.</small>
               </div>
             </div>
             <div className="feature">
@@ -168,8 +166,8 @@ export default function Login() {
                 <IconChart size={17} />
               </span>
               <div>
-                <strong>Kontrol Inventaris</strong>
-                <small>Pantau ketersediaan stok dan laporan penjualan</small>
+                <strong>Persediaan</strong>
+                <small>Pantau jumlah bahan dan stok makanan.</small>
               </div>
             </div>
           </div>
@@ -182,57 +180,56 @@ export default function Login() {
         {/* form login */}
         <div className="login-form-panel">
           <div className="login-heading">
-            <h2>{role ? (role === 'admin' ? 'Masuk sebagai Admin' : 'Masuk sebagai Kasir') : 'Selamat Datang'}</h2>
-            <p>{role ? 'Masukkan kredensial akun Anda untuk melanjutkan' : 'Pilih akses kerja Anda untuk memulai sesi'}</p>
+            <h2>{role ? (role === 'admin' ? 'Masuk sebagai admin' : 'Masuk sebagai kasir') : 'Masuk ke akun'}</h2>
+            <p>{role ? 'Masukkan email dan kata sandi.' : 'Pilih peran untuk masuk.'}</p>
           </div>
 
           <div className="role-grid">
             <button
               type="button"
               className={`role-card ${role === 'kasir' ? 'is-selected' : ''}`}
+              aria-pressed={role === 'kasir'}
               onClick={() => handleSelectRole('kasir')}
             >
-              <div className="role-emoji">
+              <div className="role-icon">
                 <IconCashier size={20} />
               </div>
               <div className="role-text">
-                <strong>Kasir (POS)</strong>
-                <small>Pesanan pelanggan, pembayaran & cetak struk</small>
+                <strong>Kasir</strong>
+                <small>Catat pesanan dan cetak struk</small>
               </div>
-              <span className="role-arrow">→</span>
             </button>
 
             <button
               type="button"
               className={`role-card role-admin ${role === 'admin' ? 'is-selected' : ''}`}
+              aria-pressed={role === 'admin'}
               onClick={() => handleSelectRole('admin')}
             >
-              <div className="role-emoji" style={{ color: '#f8efe4' }}>
+              <div className="role-icon">
                 <IconShield size={20} />
               </div>
               <div className="role-text">
-                <strong>Admin / Owner</strong>
-                <small>Ringkasan omzet, stok gudang & manajemen menu</small>
+                <strong>Admin</strong>
+                <small>Kelola menu, stok, dan penjualan</small>
               </div>
-              <span className="role-arrow">→</span>
             </button>
           </div>
 
           {role && (
             <>
-              <div className="divider">Kredensial Akun</div>
-
-              {error && <div className="login-error show">{error}</div>}
+              {error && <div className="login-error show" role="alert">{error}</div>}
 
               <form onSubmit={handleSubmit} className="login-form" noValidate>
                 <div className="field">
-                  <span className="field-label">Alamat Email</span>
+                  <label htmlFor="email" className="field-label">Alamat email</label>
                   <div className="input-wrap">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
                       <rect x="3" y="5" width="18" height="14" rx="2" />
                       <path d="m3 7 9 6 9-6" />
                     </svg>
                     <input
+                      id="email"
                       type="email"
                       required
                       autoComplete="username"
@@ -244,24 +241,25 @@ export default function Login() {
                 </div>
 
                 <div className="field">
-                  <span className="field-label">Password</span>
+                  <label htmlFor="password" className="field-label">Kata sandi</label>
                   <div className="input-wrap">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
                       <rect x="3" y="11" width="18" height="11" rx="2" />
                       <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                     </svg>
                     <input
+                      id="password"
                       type={showPassword ? 'text' : 'password'}
                       required
                       autoComplete="current-password"
-                      placeholder="Masukkan password"
+                      placeholder="Masukkan kata sandi"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                     />
                     <button
                       type="button"
                       className="toggle-pass"
-                      aria-label="Tampilkan password"
+                      aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
                       onClick={() => setShowPassword(!showPassword)}
                     >
                       <IconEye size={16} off={showPassword} />
@@ -283,7 +281,7 @@ export default function Login() {
                       padding: 0,
                     }}
                   >
-                    Lupa Password?
+                    Lupa kata sandi
                   </button>
                 </div>
 
@@ -292,7 +290,7 @@ export default function Login() {
                   disabled={loading}
                   className={`btn btn-primary btn-block btn-login ${loading ? 'btn-loading' : ''}`}
                 >
-                  {loading ? 'Memproses...' : `Masuk sebagai ${role === 'admin' ? 'Admin' : 'Kasir'}`}
+                  {loading ? 'Memproses' : 'Masuk'}
                 </button>
               </form>
             </>
@@ -303,20 +301,21 @@ export default function Login() {
       {/* modal lupa password */}
       {showForgotModal && (
         <div className="modal-backdrop" onClick={() => setShowForgotModal(false)}>
-          <div className="modal-sheet" style={{ maxWidth: '440px' }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="reset-heading" style={{ maxWidth: '440px' }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div>
-                <h3>Reset Password Akun</h3>
-                <p>Kasir juga dapat meminta Admin mereset password di menu Kelola Akun.</p>
+                <h3 id="reset-heading">Atur ulang kata sandi</h3>
+                <p>Kasir juga bisa meminta bantuan admin melalui menu Kelola akun.</p>
               </div>
-              <button type="button" className="modal-close" onClick={() => setShowForgotModal(false)}>
-                ✕
+              <button type="button" className="modal-close" aria-label="Tutup" onClick={() => setShowForgotModal(false)}>
+                ×
               </button>
             </div>
             <div className="modal-body">
-              {forgotErr && <div className="login-error show" style={{ marginBottom: '12px' }}>{forgotErr}</div>}
+              {forgotErr && <div className="login-error show" role="alert" style={{ marginBottom: '12px' }}>{forgotErr}</div>}
               {forgotMsg && (
                 <div
+                  role="status"
                   style={{
                     background: '#eef8f1',
                     color: '#1f6f43',
@@ -328,18 +327,13 @@ export default function Login() {
                   }}
                 >
                   {forgotMsg}
-                  {forgotDevCode && (
-                    <div style={{ marginTop: '6px', fontWeight: 700 }}>
-                      Kode Reset (Mode Lokal): <span style={{ letterSpacing: '2px' }}>{forgotDevCode}</span>
-                    </div>
-                  )}
                 </div>
               )}
 
               {forgotStep === 'request' ? (
                 <form onSubmit={handleRequestReset}>
                   <label className="field">
-                    <span className="field-label">Email Akun Terdaftar</span>
+                    <span className="field-label">Email terdaftar</span>
                     <input
                       type="email"
                       required
@@ -355,62 +349,67 @@ export default function Login() {
                     className="btn btn-primary btn-block"
                     style={{ marginTop: '16px' }}
                   >
-                    {forgotLoading ? 'Memproses...' : 'Kirim Kode Reset 6 Digit'}
+                    {forgotLoading ? 'Memproses' : 'Kirim kode'}
                   </button>
                 </form>
               ) : (
                 <form onSubmit={handleConfirmReset}>
                   <label className="field">
-                    <span className="field-label">Kode Reset 6 Digit</span>
+                    <span className="field-label">Kode enam digit</span>
                     <input
                       type="text"
                       required
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
                       maxLength={6}
                       className="input"
-                      placeholder="Contoh: 123456"
+                      placeholder="Masukkan kode dari email"
                       value={forgotCode}
                       onChange={(e) => setForgotCode(e.target.value)}
                     />
                   </label>
                   <label className="field" style={{ marginTop: '12px' }}>
-                    <span className="field-label">Password Baru (min. 6 karakter)</span>
+                    <span className="field-label">Kata sandi baru (minimal 6 karakter)</span>
                     <input
                       type="password"
                       required
                       minLength={6}
                       className="input"
-                      placeholder="Masukkan password baru"
+                      placeholder="Masukkan kata sandi baru"
                       value={forgotPassword}
                       onChange={(e) => setForgotPassword(e.target.value)}
                     />
                   </label>
                   <label className="field" style={{ marginTop: '12px' }}>
-                    <span className="field-label">Ulangi Password Baru</span>
+                    <span className="field-label">Ulangi kata sandi baru</span>
                     <input
                       type="password"
                       required
                       minLength={6}
                       className="input"
-                      placeholder="Ketik ulang password baru"
+                      placeholder="Ketik ulang kata sandi baru"
                       value={forgotPasswordConfirm}
                       onChange={(e) => setForgotPasswordConfirm(e.target.value)}
                     />
                   </label>
-                  <div style={{ display: 'flex', gap: '8px', marginTop: '16px' }}>
+                  <div className="reset-actions">
                     <button
                       type="button"
                       className="btn btn-secondary"
-                      onClick={() => setForgotStep('request')}
+                      onClick={() => {
+                        setForgotMsg('');
+                        setForgotErr('');
+                        setForgotStep('request');
+                      }}
                     >
-                      Minta Ulang
+                      Kirim ulang
                     </button>
                     <button
                       type="submit"
                       disabled={forgotLoading}
                       className="btn btn-primary"
-                      style={{ flex: 1 }}
                     >
-                      {forgotLoading ? 'Menyimpan...' : 'Simpan Password Baru'}
+                      {forgotLoading ? 'Menyimpan' : 'Simpan kata sandi'}
                     </button>
                   </div>
                 </form>

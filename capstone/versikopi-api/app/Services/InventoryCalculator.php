@@ -50,14 +50,16 @@ class InventoryCalculator
                 $curAmt = max(0.0, (float) $stockRow->current_stock);
                 $maxAmt = max($curAmt, (float) $stockRow->max_stock, $need);
 
-                $possiblePortions = (int) floor($curAmt / $need);
-                $maxPossiblePortions = max(1, (int) floor($maxAmt / $need));
+                // Hitung dalam seperseribu satuan agar 0,3 / 0,1 tetap tiga porsi.
+                $needUnits = (int) round($need * 1000);
+                $possiblePortions = intdiv((int) round($curAmt * 1000), $needUnits);
+                $maxPossiblePortions = max(1, intdiv((int) round($maxAmt * 1000), $needUnits));
                 $ingPct = $maxAmt > 0 ? round(($curAmt / $maxAmt) * 100, 1) : 100.0;
 
                 if ($minPortions === null || $possiblePortions < $minPortions) {
                     $minPortions = $possiblePortions;
                     $maxPortionsForLimiting = $maxPossiblePortions;
-                    $limitingName = "{$stockRow->name} (sisa ".round($curAmt, 1)." {$stockRow->unit})";
+                    $limitingName = "{$stockRow->name} (sisa ".round($curAmt, 3)." {$stockRow->unit})";
                 }
                 if ($minPercent === null || $ingPct < $minPercent) {
                     $minPercent = $ingPct;
@@ -78,94 +80,80 @@ class InventoryCalculator
 
         $productsById = $products->keyBy('id');
 
-        return collect($products)->map(function ($prod) use ($productsById, $recipesByProdId, $calcFromIngredientNeeds) {
+        return collect($products)->map(function ($prod) use ($productsById, $recipesByProdId, $ingredientsMap, $calcFromIngredientNeeds) {
             $itemType = $prod->item_type ?? 'satuan';
-            if ($itemType !== 'paketan' && in_array(mb_strtolower(trim((string) ($prod->category ?? ''))), ['snack', 'pastry', 'makanan', 'food'], true)) {
+            if ($itemType !== 'paketan' && $this->isPerPiece($prod)) {
                 $itemType = 'perporsi';
             }
-            $bundleItems = [];
-            if ($itemType === 'paketan' && ! empty($prod->bundle_items)) {
-                $decoded = json_decode($prod->bundle_items, true);
-                if (is_array($decoded)) {
-                    $bundleItems = $decoded;
+            $bundleItems = $itemType === 'paketan' ? json_decode($prod->bundle_items ?? '[]', true) : [];
+            $bundleItems = is_array($bundleItems) ? $bundleItems : [];
+            $components = $itemType === 'paketan' ? $bundleItems : [['product_id' => $prod->id, 'qty' => 1]];
+            $needsMap = [];
+            $portionItems = [];
+            $missingSize = [];
+
+            $bundleUnavailable = $itemType === 'paketan' && $components === [];
+            foreach ($components as $index => $item) {
+                $id = (int) ($item['product_id'] ?? 0);
+                $qty = max(1, (int) ($item['qty'] ?? 1));
+                $component = $productsById->get($id);
+                if (! $component || $component->item_type === 'paketan') {
+                    $bundleUnavailable = true;
+
+                    continue;
+                }
+                if ($itemType === 'paketan') {
+                    $bundleItems[$index]['name'] = $component->name;
+                    $bundleUnavailable = $bundleUnavailable || ! $component->active;
+                }
+                if ($this->isPerPiece($component) || ! isset($recipesByProdId[$id])) {
+                    if ($itemType === 'paketan') {
+                        $portionItems[$id] = [
+                            'product_id' => $id,
+                            'qty' => ($portionItems[$id]['qty'] ?? 0) + $qty,
+                        ];
+                    }
+
+                    continue;
+                }
+
+                $ingredients = json_decode($recipesByProdId[$id]->ingredients, true);
+                $hasMedium = $hasLarge = false;
+                foreach (is_array($ingredients) ? $ingredients : [] as $ingredient) {
+                    $name = trim($ingredient['name'] ?? '');
+                    $key = mb_strtolower($name);
+                    $medium = max(0, round((float) ($ingredient['amount_m'] ?? 0), 3));
+                    $large = max(0, round((float) ($ingredient['amount_l'] ?? $medium), 3));
+                    if ($key === '' || ($medium <= 0 && $large <= 0)) {
+                        continue;
+                    }
+                    $hasMedium = $hasMedium || $medium > 0;
+                    $hasLarge = $hasLarge || $large > 0;
+                    $needsMap[$key] = [
+                        'need' => round(($needsMap[$key]['need'] ?? 0) + $medium * $qty, 3),
+                        'need_l' => round(($needsMap[$key]['need_l'] ?? 0) + $large * $qty, 3),
+                        'label' => $name,
+                        'unit' => $ingredient['unit'] ?? 'ml',
+                    ];
+                }
+                // Setiap minuman dalam paket harus punya takaran untuk ukuran yang dijual.
+                if (! $hasMedium) {
+                    $missingSize['M'] = $component->name;
+                }
+                if (! $hasLarge) {
+                    $missingSize['L'] = $component->name;
                 }
             }
 
-            $needsMap = [];
             $recipeSummary = [];
-            $portionItems = [];
-
-            if ($itemType === 'satuan') {
-                if (isset($recipesByProdId[$prod->id])) {
-                    $ingList = json_decode($recipesByProdId[$prod->id]->ingredients, true);
-                    if (is_array($ingList)) {
-                        foreach ($ingList as $ing) {
-                            $name = trim($ing['name'] ?? '');
-                            $key = mb_strtolower($name);
-                            $needM = (float) ($ing['amount_m'] ?? 0);
-                            $needL = (float) ($ing['amount_l'] ?? $needM);
-                            $unit = $ing['unit'] ?? 'ml';
-                            if ($key !== '' && ($needM > 0 || $needL > 0)) {
-                                $needsMap[$key] = [
-                                    'need' => ($needsMap[$key]['need'] ?? 0) + $needM,
-                                    'need_l' => ($needsMap[$key]['need_l'] ?? 0) + $needL,
-                                    'label' => $name,
-                                    'unit' => $unit,
-                                ];
-                                $recipeSummary[] = [
-                                    'name' => $name,
-                                    'amount_m' => $needM,
-                                    'amount_l' => $needL,
-                                    'unit' => $unit,
-                                ];
-                            }
-                        }
-                    }
-                }
-            } elseif ($itemType === 'paketan' && ! empty($bundleItems)) {
-                // gabung bahan menu paketan
-                foreach ($bundleItems as $bItem) {
-                    $compId = (int) ($bItem['product_id'] ?? 0);
-                    $compQty = max(1, (int) ($bItem['qty'] ?? 1));
-                    $component = $productsById->get($compId);
-                    $compIsFood = $component && in_array(mb_strtolower(trim((string) ($component->category ?? ''))), ['snack', 'pastry', 'makanan', 'food'], true);
-                    if ($component && (($component->item_type ?? 'satuan') === 'perporsi' || $compIsFood || ! isset($recipesByProdId[$compId]))) {
-                        $portionItems[$compId] = [
-                            'product_id' => $compId,
-                            'qty' => ($portionItems[$compId]['qty'] ?? 0) + $compQty,
-                        ];
-
-                        continue;
-                    }
-                    if (isset($recipesByProdId[$compId])) {
-                        $ingList = json_decode($recipesByProdId[$compId]->ingredients, true);
-                        if (is_array($ingList)) {
-                            foreach ($ingList as $ing) {
-                                $name = trim($ing['name'] ?? '');
-                                $key = mb_strtolower($name);
-                                $needM = (float) ($ing['amount_m'] ?? 0) * $compQty;
-                                $needL = (float) ($ing['amount_l'] ?? ($ing['amount_m'] ?? 0)) * $compQty;
-                                $unit = $ing['unit'] ?? 'ml';
-                                if ($key !== '' && ($needM > 0 || $needL > 0)) {
-                                    $needsMap[$key] = [
-                                        'need' => ($needsMap[$key]['need'] ?? 0) + $needM,
-                                        'need_l' => ($needsMap[$key]['need_l'] ?? 0) + $needL,
-                                        'label' => $name,
-                                        'unit' => $unit,
-                                    ];
-                                }
-                            }
-                        }
-                    }
-                }
-                foreach ($needsMap as $info) {
-                    $recipeSummary[] = [
-                        'name' => $info['label'],
-                        'amount_m' => $info['need'],
-                        'amount_l' => $info['need_l'] ?? $info['need'],
-                        'unit' => $info['unit'],
-                    ];
-                }
+            foreach ($needsMap as $key => $info) {
+                $recipeSummary[] = [
+                    'ingredient_id' => $ingredientsMap[$key]->id ?? null,
+                    'name' => $info['label'],
+                    'amount_m' => $info['need'],
+                    'amount_l' => $info['need_l'],
+                    'unit' => $info['unit'],
+                ];
             }
 
             $fallbackStock = (int) ($prod->stock ?? 0);
@@ -199,13 +187,31 @@ class InventoryCalculator
                     }
                 }
             }
+            foreach ($missingSize as $size => $name) {
+                $locked = [
+                    'stock' => 0, 'max_stock' => 1, 'stock_percent' => 0,
+                    'limiting_reason' => "{$name} belum memiliki takaran ukuran {$size}",
+                ];
+                if ($size === 'M') {
+                    $calc = $locked;
+                } else {
+                    $calcL = $locked;
+                }
+            }
+            if ($bundleUnavailable) {
+                $calc = $calcL = [
+                    'stock' => 0, 'max_stock' => 1, 'stock_percent' => 0,
+                    'limiting_reason' => 'komponen paket tidak tersedia atau nonaktif',
+                ];
+            }
             $effectiveStock = (int) $calc['stock'];
-            $maxStock = (int) $calc['max_stock'];
-            $stockPercent = (int) $calc['stock_percent'];
-            $limitingReason = $calc['limiting_reason'];
+            $availableSize = $itemType !== 'paketan' && $effectiveStock < 1 && $calcL['stock'] > 0 ? $calcL : $calc;
+            $maxStock = (int) $availableSize['max_stock'];
+            $stockPercent = (int) $availableSize['stock_percent'];
+            $limitingReason = $availableSize['limiting_reason'];
 
             // batas kunci stok
-            $isLocked = $effectiveStock < 1 && (int) $calcL['stock'] < 1;
+            $isLocked = $effectiveStock < 1 && ($itemType === 'paketan' || (int) $calcL['stock'] < 1);
 
             // batas peringatan stok
             $isWarning = ! $isLocked && $stockPercent <= 20;
@@ -232,5 +238,11 @@ class InventoryCalculator
 
             return $prodObj;
         })->values();
+    }
+
+    private function isPerPiece(object $product): bool
+    {
+        return ($product->item_type ?? '') === 'perporsi'
+            || in_array(mb_strtolower(trim((string) ($product->category ?? ''))), ['snack', 'pastry', 'makanan', 'food'], true);
     }
 }

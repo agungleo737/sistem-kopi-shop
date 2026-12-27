@@ -154,3 +154,84 @@ test('portion live view removes old recipes and material limiting reason', () =>
   assert.deepEqual(live.recipe_summary, []);
   assert.equal(live.limiting_reason, 'Stok per pcs');
 });
+
+test('bundles share stock with singles sold without a recipe, including both drink sizes', () => {
+  const bottled = { id: 10, name: 'Soda', item_type: 'satuan', stock: 9, max_stock: 10, recipe_summary: [] };
+  const pack = { id: 20, item_type: 'paketan', stock: 4, portion_items: [{ product_id: 10, qty: 2 }] };
+  const cart = [{ id: 10, size: 'L', qty: 2 }, { id: 20, size: 'M', qty: 2 }];
+  const products = [bottled, pack];
+  assert.equal(available(pack, [], cart, 'M', products), 1);
+  assert.equal(available(bottled, [], cart, 'M', products), 3);
+  assert.equal(available(bottled, [], cart, 'L', products), 3);
+  assert.equal(available(pack, [], [...cart, { id: 10, qty: 2 }], 'M', products), 0);
+});
+
+test('a mixed bundle warns when a component runs low even when ingredients are full', () => {
+  const portion = { id: 10, name: 'Burger', item_type: 'perporsi', stock: 4, max_stock: 10 };
+  const pack = { ...drink, id: 20, item_type: 'paketan', portion_items: [{ product_id: 10, qty: 2 }] };
+  const { liveProducts: [, bundle] } = calculateInventory([portion, pack], ingredients(10000, 100), [{ id: 10, qty: 2 }]);
+  assert.equal(bundle.stock, 1);
+  assert.equal(bundle.stock_percent, 20);
+  assert.equal(bundle.is_warning, true);
+  assert.match(bundle.limiting_reason, /Burger/);
+});
+
+test('a missing portion is identified as the reason for a locked bundle', () => {
+  const portion = { id: 10, name: 'Burger', item_type: 'perporsi', stock: 1, max_stock: 1 };
+  const pack = { ...drink, id: 20, item_type: 'paketan', portion_items: [{ product_id: 10, qty: 1 }] };
+  const { liveProducts: [, bundle] } = calculateInventory([portion, pack], ingredients(10000, 100), [{ id: 10, qty: 1 }]);
+  assert.equal(bundle.stock, 0);
+  assert.equal(bundle.stock_percent, 0);
+  assert.equal(bundle.is_locked, true);
+  assert.match(bundle.limiting_reason, /Burger/);
+});
+
+test('stock calculations leave exact decimal quantities after varied sizes consume shared stock', () => {
+  const fractional = { ...drink, recipe_summary: [{ name: 'Milk', amount_m: '0.100', amount_l: '0.099' }] };
+  const rows = ingredients('0.300', 5);
+  assert.equal(available(fractional, rows), 3);
+  const cart = [{ id: 1, qty: 2, size: 'M' }, { id: 1, qty: 1, size: 'L' }];
+  assert.equal(calculateInventory([fractional], rows, cart).liveIngredients[0].current_stock, 0.001);
+  cart[1].size = 'M';
+  const { liveIngredients: [milk] } = calculateInventory([fractional], rows, cart);
+  assert.equal(milk.current_stock, 0);
+  assert.equal(milk.is_locked, true);
+});
+
+test('a size without positive recipe needs cannot be sold on the strength of a portion alone', () => {
+  const portion = { id: 10, item_type: 'perporsi', stock: 3, max_stock: 5 };
+  const pack = { ...drink, id: 20, item_type: 'paketan', portion_items: [{ product_id: 10, qty: 1 }],
+    recipe_summary: [{ name: 'Milk', amount_m: 0, amount_l: 100 }] };
+  const { liveProducts: [, bundle] } = calculateInventory([portion, pack], ingredients(10000, 100));
+  assert.equal(bundle.stock_m, 0);
+  assert.equal(bundle.stock_l, 3);
+});
+
+test('unused ingredients do not trigger a warning when only one size is available', () => {
+  const sized = { ...drink, recipe_summary: [
+    { name: 'Milk', amount_m: 0, amount_l: 100 }, { name: 'Coffee', amount_m: 1, amount_l: 0 },
+  ] };
+  const { liveProducts: [product] } = calculateInventory([sized], ingredients(10000, 0));
+  assert.equal(product.stock_m, 0);
+  assert.equal(product.stock_l, 100);
+  assert.equal(product.stock_percent, 100);
+  assert.equal(product.is_warning, false);
+});
+
+test('displayed recipe amounts use M for missing L, preserve zero and multiply decimal units exactly', () => {
+  const row = { amount_m: '0.100' };
+  assert.equal(inventoryHelpers.ingredientAmount(row, 'L', 3), 0.3);
+  assert.equal(inventoryHelpers.ingredientAmount({ ...row, amount_l: '0' }, 'L', 3), 0);
+  assert.equal(inventoryHelpers.ingredientAmount({ ...row, amount_l: '0.212' }, 'L', 2), 0.424);
+});
+
+test('a bundle stays locked when one drink lacks a recipe for M despite positive aggregate amounts', () => {
+  const otherDrink = { ...drink, id: 2, recipe_summary: [{ name: 'Milk', amount_m: 0, amount_l: 15 }] };
+  const pack = { id: 3, item_type: 'paketan', is_locked_m: true, is_locked_l: false, stock_m: 0, stock_l: 2,
+    bundle_items: [{ product_id: 1, qty: 1 }, { product_id: 2, qty: 1 }],
+    recipe_summary: [{ name: 'Milk', amount_m: 100, amount_l: 165 }, { name: 'Coffee', amount_m: 1, amount_l: 2 }] };
+  const products = [drink, otherDrink, pack];
+  assert.equal(available(pack, ingredients(330, 5), [], 'M', products), 0);
+  assert.equal(available(pack, ingredients(330, 5), [], 'L', products), 2);
+  assert.equal(calculateInventory(products, ingredients(330, 5)).liveProducts[2].is_locked, true);
+});
